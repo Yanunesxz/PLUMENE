@@ -619,9 +619,10 @@ apps/web/
     │   │                   podeCancelarSolicitacao e a frase da confirmação
     │   ├── donoDoCliente.ts → as linhas "Representante" / "Cadastrado por" da ficha
     │   ├── exclusaoDeCliente.ts → as contas e frases do diálogo "Excluir cliente"
-    │   ├── exportOrders.ts → gera a planilha do Control (32 linhas por arquivo,
-    │   │                   o excedente vai num .zip) e entrega por download ou
-    │   │                   pela folha de compartilhamento do iPhone. Pedido
+    │   ├── exportOrders.ts → gera a planilha do Control (32 linhas por arquivo;
+    │   │                   o excedente vira mais planilhas, SOLTAS — sem .zip
+    │   │                   desde 27/11/2026) e entrega por download ou pela
+    │   │                   folha de compartilhamento do iPhone. Pedido
     │   │                   fracionado (057) leva "ENTREGA 2/3 - ENVIO 23/10/2026."
     │   │                   no rodapé de toda folha (marcaDaEntrega)
     │   └── planilha/     → o formulário oficial da fábrica

@@ -132,7 +132,7 @@ export function montarLinhas(itens: readonly ItemParaPlanilha[]): MontagemDeLinh
 
 /**
  * Fatia as linhas em folhas de 32. Cada folha vira um arquivo, e o pedido que
- * passa de uma folha sai num .zip com todas.
+ * passa de uma folha sai em várias planilhas, entregues soltas.
  */
 export function dividirEmFolhas(
   linhas: readonly LinhaDaPlanilha[],
