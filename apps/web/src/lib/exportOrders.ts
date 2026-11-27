@@ -1,4 +1,3 @@
-import { zipSync } from 'fflate';
 import { montarLinhas, dividirEmFolhas, type ItemParaPlanilha } from './planilha/linhas.js';
 import { preencherModelo, type ClienteDaFolha } from './planilha/modeloOficial.js';
 import {
@@ -21,7 +20,7 @@ export type { NumeroDaTabela };
  * mandam no formato e nenhuma delas é nossa —
  *
  *   • a grade da planilha tem 32 linhas (13 a 44) e não admite uma 33ª, então o
- *     pedido que passa disso vira vários arquivos, entregues num .zip;
+ *     pedido que passa disso vira vários arquivos, cada um entregue solto;
  *   • uma linha carrega uma grade só, porque as colunas se repetem entre grades
  *     (a coluna Q é "XG" e "48"). A referência que pega letras e números gasta
  *     duas linhas — ver planilha/colunas.ts;
@@ -59,6 +58,13 @@ export interface ContextoDaExportacao {
   coresDoProduto?: Map<string, readonly CorDaFicha[] | undefined>;
 }
 
+/** Um formulário do Control preenchido, pronto para importar. */
+export interface PlanilhaGerada {
+  /** "pedido-14884-tabela-1-parte-1-de-2.xlsx" — o número do pedido no nome. */
+  nome: string;
+  bytes: Uint8Array;
+}
+
 export interface ResultadoDaExportacao {
   /** Quantos .xlsx foram gerados ao todo. */
   arquivos: number;
@@ -67,16 +73,22 @@ export interface ResultadoDaExportacao {
   /** O usuário fechou a folha de compartilhamento. Nada foi entregue. */
   cancelado: boolean;
   /**
-   * O arquivo que foi entregue. `zip` quando saíram várias planilhas num
-   * pacote só — a tela precisa contar isso ao operador: quem abre o .zip
-   * direto (no navegador, no Drive) vê "erro", quando na verdade é só
-   * extrair e abrir os .xlsx de dentro. `null` = nada foi gerado.
+   * As planilhas, cada uma um .xlsx SOLTO — nunca dentro de um .zip (Yan,
+   * 27/11/2026, no #14884: "veio em .zip"). A tela guarda a lista para
+   * oferecer de novo cada arquivo, um toque por planilha: o navegador pode
+   * segurar o segundo download automático, e o toque nunca é barrado.
+   * Vazio = nada foi gerado.
    */
-  entrega: { nome: string; zip: boolean } | null;
+  planilhas: PlanilhaGerada[];
 }
 
 const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const TIPO_ZIP = 'application/zip';
+
+/**
+ * O respiro entre um download e o próximo quando saem várias planilhas. Sem
+ * ele o Chrome junta os cliques e baixa só o primeiro arquivo.
+ */
+const INTERVALO_ENTRE_DOWNLOADS_MS = 400;
 
 /** Os modelos são estáticos e pesam ~50 KB: uma busca por sessão basta. */
 const modelosCarregados = new Map<NumeroDaTabela, Uint8Array>();
@@ -130,11 +142,6 @@ function avisoDaCorPeloNome(numero: string, cor: CorPeloNome): string {
   return `Pedido ${numero}: a cor da ${cor.sku} saiu pelo nome ("${cor.nome}"), não pelo número — ${porque} antes de subir no Control.`;
 }
 
-interface ArquivoGerado {
-  nome: string;
-  bytes: Uint8Array;
-}
-
 /**
  * "ENTREGA 2/3 - ENVIO 23/10/2026." — o que o rodapé da planilha diz de um
  * pedido fracionado (057). Vazio no pedido que não foi fracionado: a planilha
@@ -155,7 +162,7 @@ async function gerarArquivosDoPedido(
   pedido: OrderWithItems,
   contexto: ContextoDaExportacao,
   avisos: string[],
-): Promise<ArquivoGerado[]> {
+): Promise<PlanilhaGerada[]> {
   const numero = nomeDoPedido(pedido);
   const itens: ItemParaPlanilha[] = [];
   const semTamanho: string[] = [];
@@ -281,7 +288,7 @@ async function gerarArquivosDoPedido(
       cliente: cliente ?? undefined,
       observacao,
       // A API já manda a condição resolvida no pedido (embed da 028). Em todas
-      // as folhas: cada arquivo do zip é um formulário completo.
+      // as folhas: cada arquivo é um formulário completo.
       condicaoDePagamento: pedido.payment_condition?.description,
       // O desconto que o representante deu vai no campo DESC % do formulário —
       // a fábrica precisa VER que houve desconto, e não recebê-lo diluído no
@@ -304,17 +311,20 @@ async function gerarArquivosDoPedido(
  * compartilhar arquivo, abrimos a folha nativa — o usuário salva em Arquivos ou
  * manda no WhatsApp. No desktop e no Android cai no download de sempre.
  */
-async function entregar(nome: string, bytes: Uint8Array, tipo: string): Promise<boolean> {
+async function entregar(planilhas: readonly PlanilhaGerada[]): Promise<boolean> {
   // A cópia não é desperdício: o `Uint8Array` que a fflate devolve é genérico
   // sobre `ArrayBufferLike`, e `BlobPart` só aceita `ArrayBuffer`. Recopiar sai
   // mais barato do que um cast que esconde a diferença.
-  const blob = new Blob([new Uint8Array(bytes)], { type: tipo });
-  const file = new File([blob], nome, { type: tipo });
+  const arquivos = planilhas.map(
+    (p) => new File([new Uint8Array(p.bytes)], p.nome, { type: TIPO_XLSX }),
+  );
   const nav = navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean };
 
-  if (typeof nav.share === 'function' && nav.canShare?.({ files: [file] })) {
+  // Todas numa folha só: no iPhone a pessoa salva ou manda no WhatsApp as
+  // planilhas do pedido de uma vez, cada uma com o nome dela.
+  if (typeof nav.share === 'function' && nav.canShare?.({ files: arquivos })) {
     try {
-      await nav.share({ files: [file], title: 'Pedidos' });
+      await nav.share({ files: arquivos, title: 'Pedidos' });
       return true;
     } catch (err) {
       // Fechou a folha de compartilhamento: não é erro, e não é para baixar
@@ -324,51 +334,51 @@ async function entregar(nome: string, bytes: Uint8Array, tipo: string): Promise<
     }
   }
 
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = nome;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  for (const [indice, arquivo] of arquivos.entries()) {
+    if (indice > 0) await new Promise((r) => setTimeout(r, INTERVALO_ENTRE_DOWNLOADS_MS));
+    const url = URL.createObjectURL(arquivo);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = arquivo.name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   return true;
 }
 
+/**
+ * Entrega UMA planilha de novo — o botão de cada arquivo na tela, quando o
+ * pedido saiu em mais de uma. Vem de um toque, então o navegador não barra.
+ */
+export async function baixarPlanilha(planilha: PlanilhaGerada): Promise<boolean> {
+  return entregar([planilha]);
+}
+
+/**
+ * Pedido que passa de 32 linhas sai em várias planilhas, e cada uma é entregue
+ * SOLTA, com o número do pedido no nome ("pedido-14884-tabela-1-parte-1-de-2
+ * .xlsx"). Até 27/11/2026 elas iam juntas num "pedidos-control-<dia>.zip": o
+ * Yan recebeu o #14884 (44 linhas) assim, sem o número do pedido no nome e
+ * precisando extrair antes de importar no Control.
+ */
 export async function exportarPedidosParaControl(
   pedidos: readonly OrderWithItems[],
   contexto: ContextoDaExportacao,
 ): Promise<ResultadoDaExportacao> {
   const avisos: string[] = [];
-  const arquivos: ArquivoGerado[] = [];
+  const planilhas: PlanilhaGerada[] = [];
 
   for (const pedido of pedidos) {
-    arquivos.push(...(await gerarArquivosDoPedido(pedido, contexto, avisos)));
+    planilhas.push(...(await gerarArquivosDoPedido(pedido, contexto, avisos)));
   }
 
-  if (arquivos.length === 0) {
+  if (planilhas.length === 0) {
     avisos.push('Nada foi exportado: nenhum item dos pedidos escolhidos cabe na planilha.');
-    return { arquivos: 0, avisos, cancelado: false, entrega: null };
+    return { arquivos: 0, avisos, cancelado: false, planilhas };
   }
 
-  const dia = new Date().toISOString().slice(0, 10);
-
-  if (arquivos.length === 1) {
-    const unico = arquivos[0]!;
-    const entregue = await entregar(unico.nome, unico.bytes, TIPO_XLSX);
-    return { arquivos: 1, avisos, cancelado: !entregue, entrega: { nome: unico.nome, zip: false } };
-  }
-
-  const nomeDoPacote = `pedidos-control-${dia}.zip`;
-  const pacote = zipSync(
-    Object.fromEntries(arquivos.map((a) => [a.nome, a.bytes])),
-    { level: 6 },
-  );
-  const entregue = await entregar(nomeDoPacote, pacote, TIPO_ZIP);
-  return {
-    arquivos: arquivos.length,
-    avisos,
-    cancelado: !entregue,
-    entrega: { nome: nomeDoPacote, zip: true },
-  };
+  const entregue = await entregar(planilhas);
+  return { arquivos: planilhas.length, avisos, cancelado: !entregue, planilhas };
 }

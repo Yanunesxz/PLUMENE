@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link } from 'react-router-dom';
-import { Plus, ClipboardList, Search, FileSpreadsheet, X } from 'lucide-react';
+import { Plus, ClipboardList, Search, FileSpreadsheet, X, Download } from 'lucide-react';
 import { db } from '../../offline/db.js';
 import { useAuthStore } from '../../store/authStore.js';
 import { api } from '../../services/api.js';
@@ -15,7 +15,11 @@ import { ConfirmarFaturamento } from '../../components/comercial/ConfirmarFatura
 import { ConfirmarLancado } from '../../components/comercial/ConfirmarLancado.js';
 import { cn, formatBRL } from '../../lib/utils.js';
 import { MARCA } from '../../lib/marca.js';
-import { exportarPedidosParaControl } from '../../lib/exportOrders.js';
+import {
+  baixarPlanilha,
+  exportarPedidosParaControl,
+  type PlanilhaGerada,
+} from '../../lib/exportOrders.js';
 import { LINHAS_POR_FOLHA } from '../../lib/planilha/linhas.js';
 import { numeroDaTabela, type NumeroDaTabela } from '../../lib/planilha/tabela.js';
 import { useMinhasTabelas } from '../../hooks/useMinhasTabelas.js';
@@ -256,10 +260,11 @@ export function PaginaPedidos() {
   // O que o operador precisa conferir antes de lançar no Control. Fica na tela
   // até ele fechar: um toast de 3s não dá tempo de ler uma lista de referências.
   const [avisosDaExportacao, setAvisosDaExportacao] = useState<string[]>([]);
-  // Saiu um .zip (várias planilhas num pacote)? Quem abre o pacote direto no
-  // navegador ou no Drive vê "erro" e acha que a exportação falhou — aconteceu
-  // na Plumene em 03/09/2026. A tela explica que é para extrair antes.
-  const [pacoteDaExportacao, setPacoteDaExportacao] = useState<{ nome: string; planilhas: number } | null>(null);
+  // Saiu mais de uma planilha? Cada uma vem solta (até 27/11/2026 vinham num
+  // .zip — "veio em .zip", Yan, no #14884). A tela lista os arquivos com um
+  // botão para baixar cada um de novo: o navegador pode segurar o segundo
+  // download automático, e o toque na lista nunca é barrado.
+  const [planilhasDaExportacao, setPlanilhasDaExportacao] = useState<PlanilhaGerada[] | null>(null);
   // `todas`, não `tabelas`: pedido de cliente numa tabela desligada no Control
   // continua saindo na planilha dela. A lista de escolha (só ativas) deixaria o
   // pedido "tabela não identificada".
@@ -493,7 +498,7 @@ export function PaginaPedidos() {
     if (!ofereceAPlanilha) return;
     setExporting(true);
     setAvisosDaExportacao([]);
-    setPacoteDaExportacao(null);
+    setPlanilhasDaExportacao(null);
     try {
       const detailed = await Promise.all(
         Array.from(selected).map((id) =>
@@ -550,10 +555,8 @@ export function PaginaPedidos() {
         },
       });
       setAvisosDaExportacao(resultado.avisos);
-      setPacoteDaExportacao(
-        resultado.entrega?.zip && !resultado.cancelado
-          ? { nome: resultado.entrega.nome, planilhas: resultado.arquivos }
-          : null,
+      setPlanilhasDaExportacao(
+        resultado.planilhas.length > 1 && !resultado.cancelado ? resultado.planilhas : null,
       );
       // Com aviso na tela, sair do modo de seleção esconderia o que ele precisa
       // ler junto com os pedidos que escolheu.
@@ -628,23 +631,37 @@ export function PaginaPedidos() {
         </div>
       )}
 
-      {pacoteDaExportacao && (
+      {planilhasDaExportacao && (
         <div className="mb-4 rounded-xl border border-primary/30 bg-primary/5 p-3">
           <div className="flex items-start justify-between gap-3">
             <p className="text-sm text-foreground">
-              <span className="font-semibold">Saiu um pacote .zip:</span> {pacoteDaExportacao.nome}, com{' '}
-              {pacoteDaExportacao.planilhas} planilhas dentro. <span className="font-semibold">Extraia o .zip antes de abrir no Excel</span>
-              {' '}— cada arquivo é um formulário do Control, e pedido com mais de {LINHAS_POR_FOLHA} linhas sai em mais de um.
+              <span className="font-semibold">Saíram {planilhasDaExportacao.length} planilhas — importe todas no Control.</span>{' '}
+              Cada uma é um formulário completo, e pedido com mais de {LINHAS_POR_FOLHA} linhas não cabe num só.
+              Faltou alguma no download? Baixe de novo aqui.
             </p>
             <button
               type="button"
-              onClick={() => setPacoteDaExportacao(null)}
-              aria-label="Fechar aviso do pacote"
+              onClick={() => setPlanilhasDaExportacao(null)}
+              aria-label="Fechar a lista de planilhas"
               className="text-muted-foreground hover:text-foreground"
             >
               <X className="h-4 w-4" strokeWidth={2.5} />
             </button>
           </div>
+          <ul className="mt-2 space-y-1.5">
+            {planilhasDaExportacao.map((planilha) => (
+              <li key={planilha.nome}>
+                <button
+                  type="button"
+                  onClick={() => void baixarPlanilha(planilha)}
+                  className="flex w-full items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-left text-sm text-foreground hover:bg-muted"
+                >
+                  <Download className="h-4 w-4 shrink-0 text-primary" strokeWidth={2.5} />
+                  <span className="min-w-0 break-all">{planilha.nome}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
