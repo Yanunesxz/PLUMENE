@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, type FormEvent } from 'react';
-import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Trash2, Minus, Plus, WifiOff, ShoppingCart, AlertCircle, Pencil, Check, Copy } from 'lucide-react';
+import { Trash2, Minus, Plus, WifiOff, ShoppingCart, AlertCircle, Pencil, Check, Copy, FileUp } from 'lucide-react';
 import { db } from '../../offline/db.js';
 import { useAuthStore } from '../../store/authStore.js';
 import { useCartStore } from '../../store/cartStore.js';
@@ -276,23 +276,53 @@ export function PaginaNovoPedido() {
   const [avisoClone, setAvisoClone] = useState<{ numero: number | null; pecasFora: number } | null>(
     null,
   );
+  // Pedido IMPORTADO da planilha (tela "Importar pedido", 01/12/2026): o mesmo
+  // caminho do clone — carrinho montado lá, o resto entra aqui — com o aviso
+  // de onde veio e do que ficou de fora.
+  const [avisoImportado, setAvisoImportado] = useState<{
+    arquivos: string[];
+    pecasFora: number;
+    pecasDaPlanilha: number;
+    totalDaPlanilha: number | null;
+    condicaoNaoAchada: string;
+  } | null>(null);
   useEffect(() => {
-    const clone = (
-      location.state as {
-        clone?: {
-          numero: number | null;
-          notes: string;
-          payment_condition_id: string;
-          discount_percent: number;
-          pecasFora: number;
-        };
-      } | null
-    )?.clone;
-    if (!clone) return;
-    if (clone.notes) setNotes(clone.notes);
-    if (clone.payment_condition_id) setCondicaoId(clone.payment_condition_id);
-    if (clone.discount_percent > 0) setDescontoPct(clone.discount_percent);
-    setAvisoClone({ numero: clone.numero ?? null, pecasFora: clone.pecasFora });
+    const estado = location.state as {
+      clone?: {
+        numero: number | null;
+        notes: string;
+        payment_condition_id: string;
+        discount_percent: number;
+        pecasFora: number;
+      };
+      importado?: {
+        arquivos: string[];
+        notes: string;
+        payment_condition_id: string;
+        discount_percent: number;
+        pecasFora: number;
+        pecasDaPlanilha: number;
+        totalDaPlanilha: number | null;
+        condicaoNaoAchada: string;
+      };
+    } | null;
+    const origem = estado?.clone ?? estado?.importado;
+    if (!origem) return;
+    if (origem.notes) setNotes(origem.notes);
+    if (origem.payment_condition_id) setCondicaoId(origem.payment_condition_id);
+    if (origem.discount_percent > 0) setDescontoPct(origem.discount_percent);
+    if (estado?.clone) {
+      setAvisoClone({ numero: estado.clone.numero ?? null, pecasFora: estado.clone.pecasFora });
+    } else if (estado?.importado) {
+      const i = estado.importado;
+      setAvisoImportado({
+        arquivos: i.arquivos,
+        pecasFora: i.pecasFora,
+        pecasDaPlanilha: i.pecasDaPlanilha,
+        totalDaPlanilha: i.totalDaPlanilha,
+        condicaoNaoAchada: i.condicaoNaoAchada,
+      });
+    }
     window.history.replaceState({}, '');
     // roda uma vez, na chegada da navegação
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -440,6 +470,17 @@ export function PaginaNovoPedido() {
           ? 'Monte o pedido e envie. Seu representante confere antes de ir para a fábrica.'
           : 'Escolha o cliente e as peças. O pedido fica salvo em "Enviar pra fábrica" até você mandar.'}
       </p>
+      {/* A outra porta da importação: quem não tem a aba no menu (gerente,
+          admin, financeiro) chega por aqui. A loja não importa planilha. */}
+      {!ehLoja && items.length === 0 && !avisoImportado && (
+        <Link
+          to="/importar-pedido"
+          className="-mt-2 mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+        >
+          <FileUp className="h-3.5 w-3.5" strokeWidth={2.5} />
+          Tem o pedido na planilha da fábrica? Importar a planilha
+        </Link>
+      )}
 
       {!isOnline && (
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-xs font-medium text-warn-soft-foreground">
@@ -459,6 +500,27 @@ export function PaginaNovoPedido() {
             mexa no que quiser antes de salvar. Os preços são os da tabela de hoje.
             {avisoClone.pecasFora > 0 &&
               ` Atenção: ${avisoClone.pecasFora} peça(s) fora do catálogo ficaram de fora.`}
+          </p>
+        </div>
+      )}
+
+      {avisoImportado && (
+        <div className="mb-4 rounded-xl border border-primary/25 bg-primary-soft p-3">
+          <p className="flex items-center gap-2 text-sm font-semibold text-primary-soft-foreground">
+            <FileUp className="h-4 w-4 shrink-0" strokeWidth={2.5} />
+            Pedido importado da planilha
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-primary-soft-foreground/80">
+            {avisoImportado.arquivos.join(', ')}. Confira cliente, peças e condição antes de salvar — os preços são os
+            da tabela de hoje. Na planilha: {avisoImportado.pecasDaPlanilha} peça(s)
+            {avisoImportado.totalDaPlanilha != null && avisoImportado.totalDaPlanilha > 0
+              ? `, ${formatBRL(avisoImportado.totalDaPlanilha)}`
+              : ''}
+            .
+            {avisoImportado.pecasFora > 0 &&
+              ` Atenção: ${avisoImportado.pecasFora} peça(s) ficaram de fora (fora do catálogo ou sem o tamanho).`}
+            {avisoImportado.condicaoNaoAchada &&
+              ` A condição “${avisoImportado.condicaoNaoAchada}” da planilha não bate com nenhuma do Control — escolha abaixo.`}
           </p>
         </div>
       )}

@@ -1,4 +1,4 @@
-import { BarChart3, ShoppingBag, ClipboardList, Users, LayoutDashboard, Contact, Gauge, UploadCloud, KeyRound, Store, ShieldCheck, CalendarClock, BellRing, Cable, Wallet } from 'lucide-react';
+import { BarChart3, ShoppingBag, ClipboardList, Users, LayoutDashboard, Contact, Gauge, UploadCloud, KeyRound, Store, ShieldCheck, CalendarClock, BellRing, Cable, Wallet, FileUp } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { temPermissao } from '@csb/shared';
 import type { UserRole, PermissaoGerente } from '@csb/shared';
@@ -29,11 +29,21 @@ export interface NavItem {
  */
 const cashbackItem: NavItem = { to: '/cashback', label: 'Cashback', icon: Wallet };
 
+/**
+ * Importar pedido da planilha (01/12/2026; Yan: "uma aba de importação de
+ * pedidos da planilha para o aplicativo dos representantes"). Aba do rep —
+ * quem recebe o formulário preenchido do lojista. Os outros papéis que montam
+ * pedido (o SAC, cujo menu é de três telas e só elas; gerente, admin,
+ * financeiro) chegam pelo link do Novo pedido.
+ */
+const importarPedidoItem: NavItem = { to: '/importar-pedido', label: 'Importar pedido', short: 'Importar', icon: FileUp };
+
 const repItems: NavItem[] = [
   { to: '/minha-area', label: 'Minha área', short: 'Área', icon: Gauge, fila: 'triagem' },
   { to: '/alertas', label: 'Alertas', icon: BellRing, fila: 'alertas' },
   { to: '/catalog', label: 'Catálogo', icon: ShoppingBag },
   { to: '/orders', label: 'Pedidos', icon: ClipboardList },
+  importarPedidoItem,
   { to: '/customers', label: 'Clientes', icon: Users },
   { to: '/acessos', label: 'Acessos', icon: KeyRound },
 ];
