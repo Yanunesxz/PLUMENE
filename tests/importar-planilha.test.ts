@@ -384,3 +384,19 @@ describe('a aba Importar pedido', () => {
     }
   });
 });
+
+describe('o botão Importar na lista de Pedidos', () => {
+  const ler = (rel: string) => readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+  const papeis = (trecho: string | undefined) =>
+    [...(trecho ?? '').matchAll(/'([a-z]+)'/g)].map((m) => m[1]).sort();
+
+  it('leva a /importar-pedido e aparece para os MESMOS papéis da rota', () => {
+    const lista = ler('apps/web/src/modules/pedidos/PaginaPedidos.tsx');
+    const rota = ler('apps/web/src/router/index.tsx');
+    expect(lista).toMatch(/podeImportar && \([\s\S]{0,80}to="\/importar-pedido"/);
+    const daLista = papeis(lista.match(/const podeImportar = \[([^\]]*)\]/)?.[1]);
+    const daRota = papeis(rota.match(/path: 'importar-pedido',\s*element: <PrivateRoute roles=\{\[([^\]]*)\]/)?.[1]);
+    expect(daLista).toEqual(['admin', 'financeiro', 'manager', 'rep', 'sac']);
+    expect(daLista).toEqual(daRota);
+  });
+});
