@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link } from 'react-router-dom';
-import { Plus, ClipboardList, Search, FileSpreadsheet, X, Download } from 'lucide-react';
+import { Plus, ClipboardList, Search, FileSpreadsheet, FileUp, X, Download } from 'lucide-react';
 import { db } from '../../offline/db.js';
 import { useAuthStore } from '../../store/authStore.js';
 import { api } from '../../services/api.js';
@@ -164,6 +164,8 @@ export function PaginaPedidos() {
   // Papel que não altera nada: todo botão de ação desta tela some para ele —
   // nada de botão que leva a 403.
   const soLeitura = ehSoLeitura(user?.role);
+  // Os mesmos papéis da rota /importar-pedido (router/index.tsx).
+  const podeImportar = ['rep', 'manager', 'admin', 'financeiro', 'sac'].includes(user?.role ?? '');
   // A venda interna (Simone e Nicoli) fecha a própria venda: carimba o
   // faturado direto do cartão, sem abrir pedido por pedido. A API confere de
   // novo que o pedido é DELA; desfazer um toque errado fica no detalhe.
@@ -608,6 +610,20 @@ export function PaginaPedidos() {
                 O Control recebe os pedidos sozinho.
               </span>
             ))
+          )}
+          {/* Importar pedido da planilha (Yan, 01/12/2026: "coloca aqui pra
+              importar") — ao lado de Exportar, para os papéis da rota
+              /importar-pedido. Só de tablet para cima: no celular o cabeçalho
+              não comporta três botões, e lá o rep tem a aba Importar no menu
+              e os outros o link no Novo pedido. */}
+          {podeImportar && (
+            <Link
+              to="/importar-pedido"
+              className={cn(buttonVariants({ variant: 'outline', size: 'md' }), 'hidden sm:inline-flex')}
+            >
+              <FileUp className="h-4 w-4" strokeWidth={2.5} />
+              Importar
+            </Link>
           )}
           {/* Quem só olha não monta pedido (visualizador, 054): o link some em
               vez de levar a uma tela que ele não pode usar. "Exportar" e
