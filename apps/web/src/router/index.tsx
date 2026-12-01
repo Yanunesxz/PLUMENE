@@ -31,6 +31,9 @@ const PaginaAtividades = lazy(() => import('../modules/atividades/PaginaAtividad
 const PaginaAlertas = lazy(() => import('../modules/alertas/PaginaAlertas.js').then((m) => ({ default: m.PaginaAlertas })));
 const PaginaIntegracao = lazy(() => import('../modules/integracao/PaginaIntegracao.js').then((m) => ({ default: m.PaginaIntegracao })));
 const PaginaCashback = lazy(() => import('../modules/cashback/PaginaCashback.js').then((m) => ({ default: m.PaginaCashback })));
+// Importar pedido da planilha: só desce quando alguém abre a aba (o leitor do
+// formulário e o fflate não precisam pesar no catálogo do representante).
+const PaginaImportarPedido = lazy(() => import('../modules/pedidos/PaginaImportarPedido.js').then((m) => ({ default: m.PaginaImportarPedido })));
 // A vitrine carrega o catálogo inteiro para um visitante anônimo — só desce
 // quando alguém abre o link.
 const PaginaVitrine = lazy(() => import('../modules/publico/PaginaVitrine.js').then((m) => ({ default: m.PaginaVitrine })));
@@ -122,6 +125,15 @@ export const router: ReturnType<typeof createBrowserRouter> = createBrowserRoute
             path: 'orders/new',
             element: <PrivateRoute roles={['rep', 'manager', 'admin', 'financeiro', 'store', 'sac']} />,
             children: [{ index: true, element: <PaginaNovoPedido /> }],
+          },
+          {
+            // Importar pedido da planilha (01/12/2026): lê o formulário oficial
+            // e monta o carrinho do Novo pedido. A guarda é a do Novo pedido,
+            // menos a loja (ela não recebe planilha de ninguém). Fora de
+            // /orders de propósito: a aba "Pedidos" não acende junto.
+            path: 'importar-pedido',
+            element: <PrivateRoute roles={['rep', 'manager', 'admin', 'financeiro', 'sac']} />,
+            children: [{ index: true, element: <AoCarregar><PaginaImportarPedido /></AoCarregar> }],
           },
           { path: 'orders/:id', element: <PaginaDetalhePedido /> },
           { path: 'customers', element: <PaginaClientes /> },

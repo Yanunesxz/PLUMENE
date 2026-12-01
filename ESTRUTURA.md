@@ -558,6 +558,14 @@ apps/web/
     │   ├── pedidos/
     │   │   ├── PaginaPedidos           → lista de pedidos (busca + filtro status)
     │   │   ├── PaginaNovoPedido        → montar pedido (cliente + itens por tamanho)
+    │   │   ├── PaginaImportarPedido    → /importar-pedido (01/12/2026; aba do rep, link no Novo
+    │   │   │                             pedido para os outros): sobe o formulário oficial
+    │   │   │                             preenchido (uma ou várias partes), acha cliente (CNPJ na
+    │   │   │                             carteira), peças, condição, desconto e observações, mostra
+    │   │   │                             o que não casou e monta o CARRINHO — salvar é no Novo
+    │   │   │                             pedido, como o "Clonar". Nada vai ao servidor; funciona
+    │   │   │                             offline. "Cadastrar com os dados da planilha" abre Clientes
+    │   │   │                             preenchido (?novo=1&voltar=importar) e volta
     │   │   └── PaginaDetalhePedido     → detalhe (itens, decidir, faturar, WhatsApp; com
     │   │                                 canal api o "Lançar" SOLICITA ao Control e espera o número;
     │   │                                 "Cancelar solicitação" enquanto o número não chega
@@ -601,7 +609,9 @@ apps/web/
     │
     ├── store/            → estado global (Zustand)
     │   ├── authStore.ts  → usuário logado + token (persistido)
-    │   └── cartStore.ts  → pedido em montagem (linhas por produto+tamanho)
+    │   ├── cartStore.ts  → pedido em montagem (linhas por produto+tamanho)
+    │   └── importacaoStore.ts → a planilha lida no Importar pedido, SÓ em memória (sobrevive
+    │                       à ida ao cadastro do cliente; não fica gravada no aparelho)
     │
     ├── offline/          → funcionamento sem internet (PWA)
     │   ├── db.ts         → Dexie/IndexedDB (cache de produtos, clientes, pedidos, fila)
@@ -629,8 +639,17 @@ apps/web/
     │       ├── colunas.ts      → tamanho → coluna, e o SISTEMA de grade que
     │       │                     impede uma linha de misturar "XG" com "48"
     │       ├── linhas.ts       → itens do pedido → linhas (uma por ref × grade)
-    │       └── modeloOficial.ts → preenche o .xlsx oficial por dentro do zip,
-    │                             sem reescrever nada além das células da grade
+    │       ├── modeloOficial.ts → preenche o .xlsx oficial por dentro do zip,
+    │       │                     sem reescrever nada além das células da grade
+    │       ├── leitura.ts      → a VOLTA: lê o formulário (mesmo mapa de células —
+    │       │                     cabeçalho B2…D50, grade A13:AB44, rodapé A45/AB45-48;
+    │       │                     DESC % em fração ou digitado "10"); recusa o que não
+    │       │                     tem "REF"/"QUANT" na linha 12
+    │       └── importacao.ts   → da planilha lida ao carrinho: junta as partes pela
+    │                             página, ref → produto do CATÁLOGO (ativo e com foto),
+    │                             coluna → tamanho do produto, "Cor 2"/nome → bolinha
+    │                             (sem bolinha vira linha de cor nas notas), CNPJ →
+    │                             carteira, COND PGTO → condição. Tudo que não casa é aviso
     └── styles/globals.css → Tailwind + TOKENS de cor (claro e escuro).
                               Nenhuma tela escreve cor crua: use `primary`,
                               `positive`, `warn`, `danger`, `subtle`, `sunken`.

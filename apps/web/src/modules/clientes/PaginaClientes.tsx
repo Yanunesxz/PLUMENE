@@ -115,6 +115,19 @@ export function PaginaClientes() {
     setToast({ message: aviso, type: 'success' });
     void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
   }, [location, navigate]);
+  // "Cadastrar com os dados da planilha" (Importar pedido, 01/12/2026): o
+  // formulário abre preenchido com o cabeçalho do formulário da fábrica. Só
+  // ajuda — a validação de sempre (CNPJ com dígito, CEP, número) continua.
+  useEffect(() => {
+    const preencher = (location.state as { preencher?: Record<string, unknown> } | null)?.preencher;
+    if (!preencher || typeof preencher !== 'object') return;
+    const campos = Object.fromEntries(
+      Object.entries(preencher).filter(([k, v]) => k in EMPTY_CUST && typeof v === 'string'),
+    ) as Partial<typeof EMPTY_CUST>;
+    setForm({ ...EMPTY_CUST, ...campos });
+    setShowForm(true);
+    void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [location, navigate]);
   const setF = (k: keyof typeof EMPTY_CUST) => (e: { target: { value: string } }) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
   const isOnline = useOnlineStatus();
@@ -388,6 +401,12 @@ export function PaginaClientes() {
       // recém-cadastrado já escolhido.
       if (voltarPara === 'vitrine') {
         void navigate(`/acessos?aba=vitrine&cliente=${res.data.id}`);
+        return;
+      }
+      // Veio da importação de pedido: volta para ela com o cliente novo já
+      // atrelado à planilha.
+      if (voltarPara === 'importar') {
+        void navigate(`/importar-pedido?cliente=${res.data.id}`);
         return;
       }
       setToast({ message: 'Cliente cadastrado!', type: 'success' });

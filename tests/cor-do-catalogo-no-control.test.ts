@@ -304,9 +304,14 @@ describe('no app a cor continua pelo NOME', () => {
         lerDoRepo(rel),
       ),
     );
+    // A importação de pedido pela planilha (01/12/2026) é a VOLTA da
+    // exportação: lê o "Cor 2" da coluna OBSERVAÇÃO e devolve a bolinha — o
+    // carrinho e as notas seguem com o NOME. Usa o número para entender a
+    // planilha, nunca para mostrá-lo.
     expect(usam.sort()).toEqual([
       'apps/api/src/modules/partner/partner.service.ts',
       'apps/web/src/lib/exportOrders.ts',
+      'apps/web/src/lib/planilha/importacao.ts',
     ]);
   });
 
