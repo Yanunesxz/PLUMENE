@@ -19,6 +19,11 @@
  *     `customers.erp_id`, ou nome parecido). Número digitado errado no
  *     lançamento aponta para pedido de outra loja — esse NÃO é carimbado e sai
  *     no relatório para o financeiro corrigir.
+ *   - Pedido da planilha que NÃO existe no app, mas cujo cliente tem pedido
+ *     lançado e sem carimbo, sai no topo como "número digitado errado?" (em
+ *     novembro/2026 eram 4: CS1746 no lugar de CS17463, CS17578 no lugar de
+ *     CS17558...). Não carimba: corrige-se o número no pedido e roda de novo.
+ *     Vale o número da PLANILHA (Yan, 01/12/2026).
  *   - Data do carimbo = "Data Faturamento" da planilha (é a data real da nota;
  *     a planilha "de novembro" trazia a maioria em outubro). `--data` força
  *     uma data só para todos.
@@ -197,6 +202,64 @@ if (!temValor) {
 const planilha = lerPlanilha(PLANILHA);
 console.log(`Planilha: ${planilha.length} pedido(s). ${APLICAR ? 'APLICANDO' : 'ENSAIO (nada será gravado)'}\n`);
 
+// ─── Pedidos em aberto no app (para achar número digitado errado) ────────────
+// Na planilha de novembro/2026, 4 pedidos "fora do app" eram pedidos do app
+// com o número errado ("CS1746" no lugar de CS17463, 5 e 7 trocados...). O
+// sinal é sempre o mesmo: a nota é de um cliente que tem pedido lançado e sem
+// carimbo no app. O script só APONTA — quem confirma é o financeiro (ou o Yan),
+// porque o mesmo cliente pode ter dois pedidos em aberto.
+async function lerPedidosEmAberto() {
+  const pedidos = [];
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await db.from('orders')
+      .select('id, order_number, erp_order_id, status, total, customer_id, created_at')
+      .eq('company_id', EMPRESA).in('status', [...STATUS_FATURAVEIS])
+      .or('invoiced.is.null,invoiced.eq.false')
+      .order('order_number', { ascending: true })
+      .range(de, de + 999);
+    if (error) { console.error(`  (sem a busca de número errado: ${error.message})`); return []; }
+    pedidos.push(...data);
+    if (data.length < 1000) break;
+  }
+  const ids = [...new Set(pedidos.map((o) => o.customer_id).filter(Boolean))];
+  const clientes = new Map();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await db.from('customers').select('id, erp_id, name, trade_name')
+      .eq('company_id', EMPRESA).in('id', ids.slice(i, i + 200));
+    for (const c of data ?? []) clientes.set(c.id, c);
+  }
+  return pedidos.map((o) => ({ ...o, cliente: clientes.get(o.customer_id) ?? null })).filter((o) => o.cliente);
+}
+const emAberto = await lerPedidosEmAberto();
+/**
+ * O mesmo cliente, com rigor maior que o `nomeParecido` (que serve para
+ * CONFIRMAR um número que já casou): aqui é para APONTAR, e "MARIA" em comum
+ * não pode bastar. Código do Control dos dois lados manda; sem código, todas
+ * as palavras do nome menor (pelo menos duas) precisam estar no outro.
+ */
+function mesmoClienteRigoroso(p, c) {
+  const cod = semZeros(c.erp_id);
+  if (p.cliente_cod && cod) return p.cliente_cod === cod;
+  return [c.name, c.trade_name].some((nome) => {
+    const pa = palavras(p.cliente);
+    const pb = palavras(nome);
+    const [menor, maior] = pa.size <= pb.size ? [pa, pb] : [pb, pa];
+    return menor.size >= 2 && [...menor].every((w) => maior.has(w));
+  });
+}
+/**
+ * Pedidos em aberto do mesmo cliente que podem ser a nota da linha: criados
+ * até o dia da nota e com valor na mesma ordem de grandeza (o financeiro corta
+ * peça, junta dois pedidos num só ou divide um em dois — por isso a faixa é
+ * larga: de 40% a 250% do total montado).
+ */
+const suspeitosDe = (p) => emAberto.filter((o) => {
+  if (!mesmoClienteRigoroso(p, o.cliente)) return false;
+  if (p.data && o.created_at && o.created_at.slice(0, 10) > p.data) return false;
+  const total = Number(o.total);
+  return total > 0 && p.valor / total >= 0.4 && p.valor / total <= 2.5;
+});
+
 async function registrarEvento(o, tipo, antes, depois) {
   if (!temEventos) return;
   const agora = agoraIso();
@@ -255,6 +318,7 @@ const RESULTADOS = {
   ja_faturado_com_valor: 'Já estava faturado e com valor — nada mudou',
   cliente_diferente: 'NÃO carimbado — o número aponta para pedido de OUTRO cliente no app (corrigir o número)',
   fora_do_app: 'Não existe no app (pedido feito direto no Control)',
+  numero_errado_no_app: 'NÃO carimbado — não existe no app com esse número, mas o cliente tem pedido em aberto: número digitado errado? Corrigir no pedido e rodar de novo',
   numero_repetido: 'NÃO carimbado — mais de um pedido com esse número no app',
   status_nao_faturavel: 'NÃO carimbado — pedido não está aprovado nem lançado no app',
   pedido_inativo: 'NÃO carimbado — pedido inativo no app (reativar antes)',
@@ -274,7 +338,14 @@ for (const p of planilha) {
   const { data: achados, error } = await db.from('orders').select('*')
     .eq('company_id', EMPRESA).eq('erp_order_id', p.pedido);
   if (error) { anotar(p, null, null, 'erro', error.message); continue; }
-  if (!achados?.length) { anotar(p, null, null, 'fora_do_app'); continue; }
+  if (!achados?.length) {
+    const suspeitos = suspeitosDe(p);
+    if (!suspeitos.length) { anotar(p, null, null, 'fora_do_app'); continue; }
+    const s = suspeitos[0];
+    anotar(p, s, s.cliente, 'numero_errado_no_app',
+      suspeitos.map((x) => `#${x.order_number} está com ${x.erp_order_id ?? 'sem número'}, R$ ${x.total}`).join('; '));
+    continue;
+  }
   if (achados.length > 1) { anotar(p, null, null, 'numero_repetido'); continue; }
   const o = achados[0];
 
@@ -331,7 +402,7 @@ for (const p of planilha) {
 }
 
 // ─── O relatório ─────────────────────────────────────────────────────────────
-const PRIMEIRO = ['cliente_diferente', 'numero_repetido', 'status_nao_faturavel', 'pedido_inativo', 'sem_data',
+const PRIMEIRO = ['cliente_diferente', 'numero_errado_no_app', 'numero_repetido', 'status_nao_faturavel', 'pedido_inativo', 'sem_data',
   'valor_invalido', 'mudou_no_meio', 'erro'];
 const peso = (r) => (PRIMEIRO.includes(r) ? 0 : r === 'fora_do_app' ? 2 : 1);
 relacao.sort((a, b) => peso(a.resultado) - peso(b.resultado) || a.linha.pedido.localeCompare(b.linha.pedido));
@@ -354,7 +425,10 @@ for (const [r, n] of Object.entries(contagem)) console.log(`  ${String(n).padSta
 const atencao = relacao.filter((r) => PRIMEIRO.includes(r.resultado));
 if (atencao.length) {
   console.log('\nPara conferir:');
-  for (const r of atencao) console.log(`  ${r.linha.pedido}${r.o ? ` → #${r.o.order_number}` : ''}: ${RESULTADOS[r.resultado]}`);
+  for (const r of atencao) {
+    const noApp = r.o ? ` → #${r.o.order_number}${r.resultado === 'numero_errado_no_app' ? ` (está com ${r.o.erp_order_id ?? 'sem número'})` : ''}` : '';
+    console.log(`  ${r.linha.pedido}${noApp}: ${RESULTADOS[r.resultado]}`);
+  }
 }
 console.log(`\nRelação salva em: ${RELATORIO}`);
 if (!APLICAR) console.log('ENSAIO — nada foi gravado. Rode de novo com --aplicar.');
