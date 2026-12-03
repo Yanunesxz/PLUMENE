@@ -21,6 +21,11 @@ export const createOrderSchema = z.object({
   // valor usando a soma dos itens. O controller descarta de quem não é rep.
   discount_percent: z.number().min(0).max(100).optional(),
   discount_value: z.number().min(0).optional(),
+  // O escritório lança EM NOME deste representante (059). Ignorado para quem
+  // não é admin, gerente ou financeiro — ver `donoDoPedidoNovo`.
+  em_nome_de: z.string().uuid().optional(),
+  // Veio do "Importar pedido" (059): o Vendido diz "importado da planilha".
+  importado_da_planilha: z.boolean().optional(),
   items: z
     .array(
       z.object({

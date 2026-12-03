@@ -213,24 +213,15 @@ describe('quem decide o pedido na fila', () => {
     ).rejects.toThrow('ERP_NUMBER_REQUIRED');
   });
 
-  // "Pedido lançado" sem o número (Yan, 12/11/2026): ela recebe pedido por
-  // outros meios e a numeração do Control não segue a do app.
-  it('o financeiro marca como lançado SEM o número — vai para sent_erp com o campo vazio', async () => {
-    const semNumero = { data: { id: 'o1', status: 'sent_erp', rep_id: REP, erp_order_id: null }, error: null };
-    const { updateOrderStatus, fake } = await carregarServico({ orders: [aprovado, aprovado, semNumero] });
-    const r = await updateOrderStatus(
-      'o1',
-      EMPRESA,
-      'fin-1',
-      { status: 'sent_erp', notes: '', sem_numero: true },
-      'financeiro',
-    );
-    expect(r?.status).toBe('sent_erp');
-    const gravado = fake.ultimaGravacao('orders', 'update')?.valores as Record<string, unknown>;
-    expect(gravado.status).toBe('sent_erp');
-    expect(gravado).not.toHaveProperty('erp_order_id');
-    // Sem número, o "último lançado" não pode passar a apontar para ele.
-    expect(gravado).not.toHaveProperty('synced_at');
+  // "Pedido lançado" sem o número existiu de 12/11 a 03/12/2026. Desligado na
+  // 059 (Yan): o número do Control é obrigatório — é por ele que o relatório de
+  // faturados fecha o Pedido Atendido.
+  it('nem o financeiro lança mais SEM o número — e nada é gravado', async () => {
+    const { updateOrderStatus, fake } = await carregarServico({ orders: [aprovado, aprovado] });
+    await expect(
+      updateOrderStatus('o1', EMPRESA, 'fin-1', { status: 'sent_erp', notes: '', sem_numero: true }, 'financeiro'),
+    ).rejects.toThrow('SEM_NUMERO_DESLIGADO');
+    expect(fake.ultimaGravacao('orders', 'update')).toBeUndefined();
   });
 
   it('lançar sem número é SÓ do financeiro — nem o admin', async () => {

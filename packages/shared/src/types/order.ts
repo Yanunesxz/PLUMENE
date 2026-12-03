@@ -2,6 +2,7 @@ import type { OrderStatus } from '../constants/orderStatus.js';
 import type { OrderSource } from './access.js';
 import type { PedidoOriginal } from '../pedidos/pedidoOriginal.js';
 import type { SincroniaComOErp } from '../pedidos/sincroniaErp.js';
+import type { AtendimentoDoPedido, EntradaDoPedido } from '../pedidos/atendimento.js';
 import type { SolicitacaoErp } from './control.js';
 import type { FracionamentoDoPedido } from '../pedidos/fracionamento.js';
 
@@ -51,6 +52,11 @@ export interface Order {
   status: OrderStatus;
   /** Quem montou: representante, loja logada ou vitrine. */
   source?: OrderSource;
+  /**
+   * Subiu pelo "Importar pedido" (migração 059): 'planilha'. Nulo = montado
+   * à mão. Ausente antes da 059.
+   */
+  import_source?: string | null;
   /** Vitrine: contato informado no fechamento, já que não há cadastro. */
   guest_name?: string | null;
   guest_whatsapp?: string | null;
@@ -180,6 +186,14 @@ export interface OrderWithItems extends Order {
    * fábrica está com a versão velha e alguém tem de atualizar lá.
    */
   erp_sync?: SincroniaComOErp | null;
+  /**
+   * PEDIDO VENDIDO × PEDIDO ATENDIDO (059): o que chegou, o que foi lançado no
+   * Control e o %. Num pedido fracionado, é a conta do GRUPO inteiro. Ausente
+   * para a loja, no cache offline e quando a leitura falha.
+   */
+  atendimento?: AtendimentoDoPedido | null;
+  /** De onde o pedido veio (app, loja, vitrine, escritório, planilha). */
+  entrada?: EntradaDoPedido;
   /**
    * As notas fiscais que o Control informou para este pedido (migração 048),
    * com os itens que cada uma faturou de verdade. Nota cancelada continua na
@@ -327,6 +341,14 @@ export interface CreateOrderRequest {
    * total vindo do aparelho. Valor maior que o pedido é ignorado.
    */
   discount_value?: number | undefined;
+  /**
+   * O escritório lança EM NOME deste representante (059): o pedido nasce dele,
+   * com o desconto que ele deu. Só vale para admin, gerente e financeiro —
+   * ver `donoDoPedidoNovo`.
+   */
+  em_nome_de?: string | undefined;
+  /** O pedido veio do "Importar pedido" (a planilha do modelo oficial). */
+  importado_da_planilha?: boolean | undefined;
   /**
    * Condição de pagamento escolhida por quem montou (rep ou loja). Opcional:
    * sem ela o pedido sai como sempre saiu, com o COND PGTO em branco.

@@ -211,11 +211,18 @@ export function podeLancarNoErp(
  * admin (a API recusa os outros). Pedido já solicitado ao Control (049) não:
  * esse espera o número que o próprio Control devolve.
  */
+/*
+ * DESLIGADO em 03/12/2026 (migração 059, Yan): o número do Control passa a ser
+ * OBRIGATÓRIO ao lançar — é por ele que o relatório de faturados do mês cruza
+ * com o pedido e fecha o Pedido Atendido. Pedido lançado sem número nunca
+ * fecharia a conta. A função fica, sempre falsa, para os botões sumirem nos
+ * dois lugares que a consultam; a API recusa `sem_numero` do mesmo jeito.
+ */
 export function podeMarcarLancadoSemNumero(
-  papel: AuthRole | undefined,
-  pedido: Pick<Order, 'status'> & { invoiced?: boolean | null; erp_requested_at?: string | null },
+  _papel: AuthRole | undefined,
+  _pedido: Pick<Order, 'status'> & { invoiced?: boolean | null; erp_requested_at?: string | null },
 ): boolean {
-  return papel === 'financeiro' && pedido.status === 'approved' && !pedido.invoiced && !pedido.erp_requested_at;
+  return false;
 }
 
 /**

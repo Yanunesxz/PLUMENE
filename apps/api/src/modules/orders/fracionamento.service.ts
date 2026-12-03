@@ -2,6 +2,7 @@ import { supabase } from '../../config/supabase.js';
 import { detectarComCerteza } from '../../lib/detectarColuna.js';
 import { nomeDoUsuario } from '../../lib/nomeDoUsuario.js';
 import { garantirFotoDoErp } from './erpSync.service.js';
+import { guardarOriginal } from './pedidoOriginal.service.js';
 import {
   conferirDistribuicao,
   podeFracionarPedido,
@@ -189,6 +190,14 @@ export async function fracionarPedido(
   // não trava nada (ordem de 23/09/2026) — fica no log.
   if ((await garantirFotoDoErp(o, company_id)) === 'falhou') {
     console.error(`[046] sem foto do Control para o pedido ${o.id}; o fracionamento segue sem ela`);
+  }
+
+  // PEDIDO VENDIDO (059): pedido já APROVADO é fotografado inteiro antes de
+  // dividir — sem isso o Vendido do grupo viraria só a entrega 1. Fracionado
+  // antes da aprovação não tem Vendido ainda: cada entrega é fotografada na
+  // própria aprovação, e o grupo soma (`vendidoDoGrupo`). Falha não trava.
+  if ((await guardarOriginal(o, 'edicao', quem.id)) === 'falhou') {
+    console.error(`[059] sem foto do Vendido para o pedido ${o.id}; o fracionamento segue sem ela`);
   }
 
   const agora = new Date().toISOString();
