@@ -298,7 +298,7 @@ describe('no app a cor continua pelo NOME', () => {
       return /\.(ts|tsx)$/.test(nome) ? [rel] : [];
     });
 
-  it('só a planilha e a API de Parceiro usam o número — nenhuma tela', () => {
+  it('só a planilha, a API de Parceiro e o rótulo embaixo da bolinha usam o número', () => {
     const usam = [...arquivosDe('apps/web/src'), ...arquivosDe('apps/api/src')].filter((rel) =>
       /coresPorSkuParaOControl|corParaOControl|rotuloDaBolinha|coresSemNumeroParaOControl|observacaoGeralParaOControl/.test(
         lerDoRepo(rel),
@@ -308,11 +308,25 @@ describe('no app a cor continua pelo NOME', () => {
     // exportação: lê o "Cor 2" da coluna OBSERVAÇÃO e devolve a bolinha — o
     // carrinho e as notas seguem com o NOME. Usa o número para entender a
     // planilha, nunca para mostrá-lo.
+    //
+    // O seletor de cores (03/12/2026) é a ÚNICA tela que mostra o número: o
+    // Yan pediu "Cor 1, Cor 2…" embaixo de cada bolinha, igual ao catálogo
+    // impresso, "mas mantenha" o nome — o "Cores / Estampas: AZUL" de cima
+    // continua, e o carrinho e as notas seguem gravando o NOME (teste abaixo).
     expect(usam.sort()).toEqual([
       'apps/api/src/modules/partner/partner.service.ts',
+      'apps/web/src/components/comercial/SeletorTamanho.tsx',
       'apps/web/src/lib/exportOrders.ts',
       'apps/web/src/lib/planilha/importacao.ts',
     ]);
+  });
+
+  it('o seletor numera embaixo da bolinha pela mesma regra do Control e grava o nome no carrinho', () => {
+    const seletor = lerDoRepo('apps/web/src/components/comercial/SeletorTamanho.tsx');
+    // O mesmo `rotuloDaBolinha` da planilha: o número que o representante vê é
+    // o que o estoque recebe; VARIADAS e cor única ficam sem número nos dois.
+    expect(seletor).toMatch(/const numero = rotuloDaBolinha\(c\)/);
+    expect(seletor).toMatch(/color_name: cor\?\.nome \?\? null/);
   });
 
   it('o detalhe do pedido lê a cor pelo nome, e o seletor mostra o nome da bolinha', () => {
