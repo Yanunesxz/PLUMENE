@@ -272,7 +272,7 @@ apps/api/src/
 │                                   responde 503 MIGRACAO_PENDENTE. SQL para os dois bancos em
 │                                   _tools/SQL-PARA-RODAR-057.sql (termina com o NOTIFY); conferir com
 │                                   node _tools/conferir-057.mjs
-│       └── 058_cashback.sql → companies.cashback_inicio (DEFAULT now(): só pedido faturado a partir daqui gera
+│       ├── 058_cashback.sql → companies.cashback_inicio (DEFAULT now(): só pedido faturado a partir daqui gera
 │                                   crédito) + cashback_usos (id, company_id FK CASCADE, order_id FK CASCADE e
 │                                   UNIQUE = um uso por pedido, valor > 0, usado_em, usado_por FK SET NULL,
 │                                   usado_por_nome; RLS). CASHBACK DA VENDA INTERNA (Yan, 12/11/2026): o cliente
@@ -283,6 +283,11 @@ apps/api/src/
 │                                   cliente do uso é o do pedido (troca de cliente e junção levam junto). Sem ela
 │                                   a área responde 503 MIGRACAO_PENDENTE e os cartões somem. SQL para os dois
 │                                   bancos em _tools/SQL-PARA-RODAR-058.sql (termina com o NOTIFY)
+│       └── 059_pedido_vendido_atendido.sql → orders.import_source ('planilha' = "Importar pedido") + índice
+│                                   order_originals(company_id, guardado_em). PEDIDO VENDIDO × ATENDIDO (Yan,
+│                                   03/12/2026): a foto da 044 passa a ser tirada no ENVIO (motivo 'envio') e é o
+│                                   Vendido; o Atendido é o que foi lançado no Control (soma das entregas da 057).
+│                                   Conta em shared/pedidos/atendimento.ts; painel em GET /reps/atendimento.
 │                                   É A ÚLTIMA: o próximo número se combina por mensagem antes do commit
 │
 ├── middleware/

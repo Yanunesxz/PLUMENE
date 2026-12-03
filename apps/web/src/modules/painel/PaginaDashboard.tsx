@@ -20,6 +20,7 @@ import { Input } from '../../components/interface/Input.js';
 import { Select } from '../../components/interface/Select.js';
 import { Skeleton } from '../../components/interface/Skeleton.js';
 import { cn, formatBRL, formatBRLCurto } from '../../lib/utils.js';
+import { AtendimentoDaEquipe } from './AtendimentoDaEquipe.js';
 
 /**
  * DASHBOARD — as metas e o desempenho da EQUIPE num relance.
@@ -294,6 +295,9 @@ export function PaginaDashboard() {
           ))}
         </ul>
       )}
+
+      {/* Pedido vendido × atendido (059): o % de cada um no mês. */}
+      <AtendimentoDaEquipe competencia={competencia} />
     </div>
   );
 }

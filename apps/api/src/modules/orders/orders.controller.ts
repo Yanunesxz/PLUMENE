@@ -20,6 +20,7 @@ import {
 } from './orders.service.js';
 import type { OrigemPedido } from './orders.service.js';
 import type { PedidoComONumeroErp } from '@csb/shared';
+import { donoDoPedidoNovo } from '@csb/shared';
 
 /**
  * O 409 do número do Control repetido, dizendo QUAL pedido já o usa — "tem
@@ -194,21 +195,44 @@ export async function createOrderHandler(request: FastifyRequest, reply: Fastify
   const body = await parseBody(createOrderSchema, request.body, reply);
   if (!body) return;
 
+  // LANÇAR EM NOME DO REPRESENTANTE (059, Yan 03/12/2026): o escritório digita
+  // o pedido escrito — ou importa a planilha — de um rep que não usa o app. O
+  // pedido nasce DELE (meta, bônus, carteira, % de atendimento) e com o
+  // desconto que ele deu. A regra inteira está em `donoDoPedidoNovo`.
+  const dono_do_pedido = donoDoPedidoNovo({ papel: role, quem: sub, em_nome_de: body.em_nome_de });
+  delete body.em_nome_de;
+  if (dono_do_pedido.em_nome_de_rep) {
+    const { data: rep } = await supabase
+      .from('users')
+      .select('id, role')
+      .eq('id', dono_do_pedido.rep_id)
+      .eq('company_id', company_id)
+      .maybeSingle();
+    if (!rep || (rep as { role: string }).role !== 'rep') {
+      await reply
+        .status(400)
+        .send({ error: 'Representante do pedido não encontrado', code: 'REP_INVALIDO', statusCode: 400 });
+      return;
+    }
+  }
+
   // O desconto é a palavra do REPRESENTANTE — só ele manda a %. Loja, vitrine
-  // e até gerente têm o campo descartado aqui, antes de qualquer conta.
-  if (role !== 'rep') {
+  // e o escritório digitando por conta própria têm o campo descartado aqui,
+  // antes de qualquer conta. Em nome do rep, vale: é o desconto dele.
+  if (!dono_do_pedido.desconto_vale) {
     delete body.discount_percent;
     delete body.discount_value;
   }
 
   // Quem RECEBE o pedido. Loja e visitante têm o representante dono no token;
-  // o representante recebe o próprio.
-  const destinatario = role === 'store' || role === 'guest' ? (dono ?? sub) : sub;
+  // o representante recebe o próprio; o escritório, o rep em nome de quem lança.
+  const destinatario = role === 'store' || role === 'guest' ? (dono ?? sub) : dono_do_pedido.rep_id;
 
   let origem: OrigemPedido = {
     source: 'rep',
     created_by: sub,
-    venda_interna: request.user.venda_interna === true,
+    // Venda interna é do token de quem digita; em nome de outro rep, não vale.
+    venda_interna: !dono_do_pedido.em_nome_de_rep && request.user.venda_interna === true,
   };
   let tabela = price_table_id ?? null;
   let corpo = body;
@@ -231,6 +255,12 @@ export async function createOrderHandler(request: FastifyRequest, reply: Fastify
   // do cadastro do cliente — e sem cair para tabela de ninguém.
   if ((role === 'financeiro' || role === 'sac') && body.customer_id) {
     tabela = (await tabelaDaLoja(body.customer_id, null)) ?? tabela;
+  }
+
+  // Em nome do rep (059): o preço é o do cadastro do cliente e, sem ele, o da
+  // tabela DO REP — exatamente o que sairia se ele mesmo tivesse digitado.
+  if (dono_do_pedido.em_nome_de_rep && body.customer_id) {
+    tabela = (await tabelaDaLoja(body.customer_id, dono_do_pedido.rep_id)) ?? null;
   }
 
   if (role === 'store') {

@@ -14,6 +14,14 @@ import type { Order, PedidoOriginal } from '@csb/shared';
  * nunca mais. Rascunho não entra — enquanto o pedido está sendo montado, cada
  * mudança é a própria montagem, não um corte. O "como foi faturado" não
  * precisa de cópia: depois do carimbo o pedido não muda mais.
+ *
+ * Desde a 059 (Yan, 03/12/2026) esta foto é o PEDIDO VENDIDO e é tirada no
+ * ENVIO — no instante em que o pedido sai do rascunho, venha de onde vier
+ * (rep, loja, vitrine, planilha, escritório). Tirar só no primeiro corte
+ * deixava escapar o que muda sem passar por "Editar peças": o fracionamento
+ * (057), por exemplo, tirava peças do pedido sem foto nenhuma. Os pontos de
+ * edição e de faturamento continuam chamando — para pedido de antes da 059
+ * que ainda não tem foto.
  */
 
 /** `order_originals` vem da 044 — o código sobe antes do SQL, como sempre. */
@@ -45,7 +53,7 @@ function contarPecas(itens: Array<{ quantity?: number | null }>): number {
  */
 export async function guardarOriginal(
   order: Pick<Order, 'id' | 'company_id' | 'status'>,
-  motivo: 'edicao' | 'faturamento',
+  motivo: 'envio' | 'edicao' | 'faturamento',
   quem?: string | null,
 ): Promise<'guardada' | 'ja_tinha' | 'sem_tabela' | 'falhou'> {
   // Rascunho não tem original: ele AINDA é a montagem.

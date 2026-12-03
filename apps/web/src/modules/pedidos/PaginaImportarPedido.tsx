@@ -207,8 +207,9 @@ export function PaginaImportarPedido() {
           arquivos: pedido.arquivos,
           notes: notas,
           payment_condition_id: condicao?.id ?? '',
-          // Só o representante dá desconto (o servidor descarta dos outros).
-          discount_percent: ehRep ? (desconto ?? 0) : 0,
+          // O desconto é do representante. O escritório leva junto: no Novo
+          // pedido ele vale quando o pedido é lançado em nome do rep (059).
+          discount_percent: desconto ?? 0,
           pecasFora: montagem.pecasFora,
           pecasDaPlanilha: pedido.pecas,
           totalDaPlanilha: pedido.total,
@@ -409,7 +410,7 @@ export function PaginaImportarPedido() {
                 <p className="mt-1 text-sm text-foreground">
                   {ehRep
                     ? `${desconto.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% — do DESC % da planilha.`
-                    : `A planilha tem ${desconto.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% de desconto, mas só o representante dá desconto: o pedido sai sem ele.`}
+                    : `${desconto.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% — do DESC % da planilha. Vale quando o pedido é lançado em nome do representante (escolha na próxima tela).`}
                 </p>
               </div>
             )}

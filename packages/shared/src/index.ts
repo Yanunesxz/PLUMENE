@@ -28,6 +28,7 @@ export * from './pedidos/trocaDeTabela.js';
 export * from './pedidos/mexerNoPedido.js';
 export * from './pedidos/fracionamento.js';
 export * from './pedidos/desempenho.js';
+export * from './pedidos/atendimento.js';
 export * from './cadastro/documento.js';
 export * from './cadastro/endereco.js';
 export * from './cadastro/codigoErp.js';

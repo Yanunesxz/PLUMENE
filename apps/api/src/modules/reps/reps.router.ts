@@ -12,6 +12,7 @@ import {
   minhaMetaHandler,
 } from './reps.controller.js';
 import { metasDaEquipeHandler } from './metasDaEquipe.js';
+import { atendimentoDoMesHandler } from '../orders/atendimento.service.js';
 
 export async function repsRouter(fastify: FastifyInstance): Promise<void> {
   // O financeiro entra nas LEITURAS: ele visualiza o cadastro dos
@@ -43,6 +44,9 @@ export async function repsRouter(fastify: FastifyInstance): Promise<void> {
   // Meta de bonificação: quem cadastra é o gerente, por representante e por mês.
   // As de TODOS num mês, para o Dashboard (19/10/2026).
   fastify.get('/reps/metas', guard, metasDaEquipeHandler);
+  // Pedido Vendido × Pedido Atendido (059, 03/12/2026): o % de cada
+  // representante no mês. Leitura, com a mesma porta das metas.
+  fastify.get('/reps/atendimento', guard, atendimentoDoMesHandler);
   fastify.get('/reps/:id/meta', guard, listarMetasHandler);
   fastify.put('/reps/:id/meta', podeGerenciar, salvarMetaHandler);
 

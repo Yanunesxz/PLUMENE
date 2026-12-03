@@ -22,8 +22,14 @@ import { formatBRL } from '../../lib/utils.js';
 import { observacaoDeCores, juntarObservacao } from '@csb/shared';
 import { compararReferencia } from '../../lib/pedido.js';
 import { compararTamanho } from '../../components/comercial/grade.js';
-import type { CreateOrderRequest, ApiResponse, OrderWithItems, ProductWithPrice } from '@csb/shared';
-import { minimoDaCondicao, precoDoTamanho, tabelaInativaNoConjunto } from '@csb/shared';
+import type { CreateOrderRequest, ApiResponse, OrderWithItems, ProductWithPrice, RepListItem } from '@csb/shared';
+import {
+  minimoDaCondicao,
+  precoDoTamanho,
+  tabelaInativaNoConjunto,
+  PAPEIS_DA_FABRICA,
+  repSugeridoParaOCliente,
+} from '@csb/shared';
 
 export function PaginaNovoPedido() {
   const navigate = useNavigate();
@@ -260,11 +266,36 @@ export function PaginaNovoPedido() {
    * outro papel.
    */
   const ehRep = user?.role === 'rep';
+
+  // ─── Lançar em nome do representante (059, Yan 03/12/2026) ─────────────────
+  // O escritório (admin, gerente, financeiro) digita o pedido ESCRITO — ou
+  // importa a planilha — de um rep que não usa o app. O pedido nasce do rep
+  // (meta, bônus, % de atendimento) e com o desconto que ele deu. A tela já
+  // deixa escolhido o dono do cliente; a pessoa confere ou troca.
+  const ehEscritorio = !!user && PAPEIS_DA_FABRICA.includes(user.role);
+  const [reps, setReps] = useState<RepListItem[]>([]);
+  const [repDoPedido, setRepDoPedido] = useState('');
+  useEffect(() => {
+    if (!ehEscritorio || !token || !isOnline) return;
+    api
+      .get<ApiResponse<RepListItem[]>>('/reps', token)
+      .then((r) => setReps(r.data.filter((x) => x.active)))
+      .catch(() => setReps([]));
+  }, [ehEscritorio, token, isOnline]);
+  useEffect(() => {
+    if (!ehEscritorio || !selectedCustomer) return;
+    const sugerido = repSugeridoParaOCliente(selectedCustomer, reps);
+    if (sugerido) setRepDoPedido(sugerido);
+  }, [ehEscritorio, selectedCustomer, reps]);
+  const emNomeDoRep = ehEscritorio && !!repDoPedido;
+  const repEscolhido = reps.find((r) => r.id === repDoPedido);
+
   // Guardamos o PERCENTUAL mesmo quando ele digita em reais: é o que vai para o
   // servidor e para a planilha. A conversão usa a soma das peças da tela, que
   // aqui é a mesma que o servidor vai calcular (os preços já vieram da tabela).
   const [descontoPct, setDescontoPct] = useState(0);
-  const descontoAplicado = ehRep ? descontoPct : 0;
+  // O desconto é do representante: dele, ou de quem lança EM NOME dele.
+  const descontoAplicado = ehRep || emNomeDoRep ? descontoPct : 0;
 
   // Pedido CLONADO (botão no detalhe): o carrinho já chegou montado pelo
   // clonar; aqui entram condição, desconto e observações do pedido original,
@@ -279,6 +310,8 @@ export function PaginaNovoPedido() {
   // Pedido IMPORTADO da planilha (tela "Importar pedido", 01/12/2026): o mesmo
   // caminho do clone — carrinho montado lá, o resto entra aqui — com o aviso
   // de onde veio e do que ficou de fora.
+  // Fica marcado no pedido (059): o Vendido diz "importado da planilha".
+  const [veioDaPlanilha, setVeioDaPlanilha] = useState(false);
   const [avisoImportado, setAvisoImportado] = useState<{
     arquivos: string[];
     pecasFora: number;
@@ -311,6 +344,7 @@ export function PaginaNovoPedido() {
     if (origem.notes) setNotes(origem.notes);
     if (origem.payment_condition_id) setCondicaoId(origem.payment_condition_id);
     if (origem.discount_percent > 0) setDescontoPct(origem.discount_percent);
+    if (estado?.importado) setVeioDaPlanilha(true);
     if (estado?.clone) {
       setAvisoClone({ numero: estado.clone.numero ?? null, pecasFora: estado.clone.pecasFora });
     } else if (estado?.importado) {
@@ -368,7 +402,11 @@ export function PaginaNovoPedido() {
       ? 'Selecione o cliente para enviar o pedido.'
       : items.length === 0
       ? 'Adicione ao menos um produto para enviar o pedido.'
-      : null;
+      : ehEscritorio && veioDaPlanilha && !repDoPedido
+        ? 'Escolha o representante do pedido: a planilha veio dele.'
+        : emNomeDoRep && !isOnline
+          ? 'Lançar em nome do representante precisa de internet.'
+          : null;
 
   /**
    * O botão não envia direto: abre a confirmação da tabela.
@@ -406,13 +444,19 @@ export function PaginaNovoPedido() {
       ...(condicaoId ? { payment_condition_id: condicaoId } : {}),
       // A % fechada com o lojista. Só o rep manda; o servidor descarta dos outros.
       ...(descontoAplicado > 0 ? { discount_percent: descontoAplicado } : {}),
+      ...(emNomeDoRep ? { em_nome_de: repDoPedido } : {}),
+      ...(veioDaPlanilha ? { importado_da_planilha: true } : {}),
       local_id,
       // O pedido do representante nasce RASCUNHO, de propósito — pedido do Yan
       // (14/08/2026): "não mandar direto". Ele fica na área "Enviar pra
       // fábrica" da lista, onde a Simone confere e altera com calma, e só vai
       // para a fila do gerente quando ela mandar. (Para a loja o servidor
       // ignora este campo: pedido dela nunca é rascunho, cai na triagem.)
-      submit: false,
+      //
+      // Em nome do representante (059) o pedido já CHEGOU: o rep mandou por
+      // escrito ou na planilha, e o escritório só transcreve. Vai direto para a
+      // fila — como rascunho do rep ele sumiria da lista do escritório.
+      submit: emNomeDoRep,
       items: items.map(({ product_id, variant_id, quantity, unit_price }) => ({
         product_id,
         variant_id: variant_id ?? undefined,
@@ -427,7 +471,9 @@ export function PaginaNovoPedido() {
         setToast({
           message: ehLoja
             ? 'Pedido enviado ao seu representante!'
-            : 'Pedido salvo! Ele está em "Enviar pra fábrica" — mande quando conferir.',
+            : emNomeDoRep
+              ? `Pedido lançado em nome de ${repEscolhido?.name ?? 'o representante'} e enviado para a fila.`
+              : 'Pedido salvo! Ele está em "Enviar pra fábrica" — mande quando conferir.',
           type: 'success',
         });
       } else {
@@ -445,6 +491,7 @@ export function PaginaNovoPedido() {
       }
       clearCart();
       setDescontoPct(0);
+      setVeioDaPlanilha(false);
       setTimeout(() => void navigate('/orders'), 1500);
     } catch (err) {
       setToast({ message: err instanceof Error ? err.message : 'Erro ao criar pedido', type: 'error' });
@@ -555,6 +602,42 @@ export function PaginaNovoPedido() {
                 Comece escolhendo o cliente — o pedido é sempre vinculado a um cliente.
               </p>
             ) : null}
+          </div>
+        )}
+
+        {/* Em nome do representante (059): só o escritório vê. */}
+        {ehEscritorio && (
+          <div className="space-y-1.5">
+            <label htmlFor="rep-do-pedido" className="text-sm font-medium text-foreground">
+              Representante do pedido{veioDaPlanilha && <span className="text-danger"> *</span>}
+            </label>
+            <SearchSelect
+              id="rep-do-pedido"
+              value={repDoPedido}
+              onSelect={setRepDoPedido}
+              placeholder="Ninguém: o pedido é do escritório"
+              searchPlaceholder="Buscar representante…"
+              emptyText={isOnline ? 'Nenhum representante encontrado' : 'Sem internet: a lista não carregou'}
+              options={reps.map((r) => ({
+                value: r.id,
+                label: r.name,
+                sublabel: r.erp_rep_id ? `Código ${r.erp_rep_id}` : undefined,
+              }))}
+            />
+            <p className="text-xs text-muted-foreground">
+              {emNomeDoRep
+                ? 'O pedido conta para a meta e o atendimento dele, com o desconto que ele deu, e vai direto para a fila.'
+                : 'Pedido escrito ou planilha de um representante? Escolha quem vendeu: o pedido conta para ele.'}
+            </p>
+            {repDoPedido && (
+              <button
+                type="button"
+                onClick={() => setRepDoPedido('')}
+                className="text-xs font-medium text-primary hover:opacity-80"
+              >
+                Lançar sem representante
+              </button>
+            )}
           </div>
         )}
 
@@ -891,7 +974,7 @@ export function PaginaNovoPedido() {
           {/* O desconto mora junto do total: é a última coisa que o rep ajusta
               com o lojista antes de enviar. Vai para o DESC % da planilha da
               fábrica — os preços das peças não mudam. */}
-          {ehRep && items.length > 0 && (
+          {(ehRep || emNomeDoRep) && items.length > 0 && (
             <div className="mb-3 border-b border-border pb-3">
               <CampoDesconto
                 bruto={totalBruto}
@@ -946,7 +1029,9 @@ export function PaginaNovoPedido() {
                 ? 'Salvar offline'
                 : ehLoja
                   ? 'Enviar ao meu representante'
-                  : 'Salvar pedido'}
+                  : emNomeDoRep
+                    ? 'Lançar em nome do representante'
+                    : 'Salvar pedido'}
           </Button>
         </div>
       </form>

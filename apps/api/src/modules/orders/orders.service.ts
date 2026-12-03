@@ -6,6 +6,7 @@ import { registrarNoErp, lerSincronia, garantirFotoDoErp, atualizarNumeroNaFoto 
 import { nomeDeQuemCancelou } from './cancelamento.service.js';
 import { nomeDoUsuario } from '../../lib/nomeDoUsuario.js';
 import { lerFracionamento } from './fracionamento.service.js';
+import { lerAtendimentoDoPedido } from './atendimento.service.js';
 import { buscarTudo } from '../../lib/paginacao.js';
 import { enviarConfirmacaoDoPedido } from './pedidoEmail.js';
 import { condicaoValida, detectarColunaDaCondicao } from './paymentConditions.service.js';
@@ -32,6 +33,7 @@ import {
   normalizarNumeroErp,
   numeroErpValido,
   vendeEmNomeProprio,
+  entradaDoPedido,
   podeMexerNoPedido as podeMexerNoPedidoAberto,
 } from '@csb/shared';
 import type { AuthRole, OrderSource, PodeTrocarTabela, ResultadoDaTrocaDeTabela } from '@csb/shared';
@@ -160,6 +162,12 @@ export async function getOrderById(
   // As notas que o Control informou, com as peças de cada uma (048): é o
   // "como foi faturado" de verdade. Sem a 048, lista vazia.
   pedido.notas = await lerNotasDoPedido(pedido.id, company_id);
+  // PEDIDO VENDIDO × PEDIDO ATENDIDO (059): o que chegou, o que foi para o
+  // Control e o %. Controle interno — a loja não vê.
+  if (role !== 'store') {
+    pedido.entrada = entradaDoPedido(pedido);
+    pedido.atendimento = await lerAtendimentoDoPedido(pedido, company_id);
+  }
   // O pedido foi SOLICITADO ao Control (049)? O `*` já traz a coluna quando
   // ela existe; aqui ela vira o bloco que a tela lê para ficar consultando
   // até o número chegar. Sem a 049, o bloco não existe.
@@ -244,6 +252,11 @@ async function getSizeMap(variantIds: string[]): Promise<Map<string, string>> {
  */
 async function detectarColunasDeOrigem(): Promise<boolean> {
   return detectar('orders', 'source');
+}
+
+/** `orders.import_source` vem da 059 — sem ela, o pedido entra sem a marca. */
+async function detectarColunaDaImportacao(): Promise<boolean> {
+  return detectar('orders', 'import_source');
 }
 
 /** `orders.price_table_id` vem da migração 025 — mesmo cuidado da 014 acima. */
@@ -562,6 +575,13 @@ export async function createOrder(
       }
     : {};
 
+  // Veio do "Importar pedido" (059): fica marcado para o Vendido dizer de onde
+  // veio. Sem a coluna, o pedido entra igual — só sem a marca.
+  const importacaoGravada =
+    body.importado_da_planilha === true && (await detectarColunaDaImportacao())
+      ? { import_source: 'planilha' }
+      : {};
+
   const gravar = (status: Order['status']) =>
     supabase
       .from('orders')
@@ -580,6 +600,7 @@ export async function createOrder(
         ...tabelaGravada,
         ...condicaoGravada,
         ...descontoGravado,
+        ...importacaoGravada,
       })
       .select()
       .single();
@@ -612,6 +633,14 @@ export async function createOrder(
     // uma falha aqui deixaria um pedido órfão (sem itens) no banco.
     await supabase.from('orders').delete().eq('id', orderId);
     return null;
+  }
+
+  // PEDIDO VENDIDO (059): o pedido que nasce fora do rascunho já CHEGOU à
+  // fábrica — a foto sai agora, antes de qualquer ajuste do escritório. Foto
+  // que falha não derruba o pedido (fica no log, como sempre na 044).
+  if ((order as Order).status !== 'draft') {
+    const foto = await guardarOriginal(order as Order, 'envio', origem.created_by ?? rep_id);
+    if (foto === 'falhou') console.error(`[059] pedido ${orderId} criado sem a foto do Vendido`);
   }
 
   const pedidoCompleto = await getOrderById(orderId, company_id);
@@ -2297,6 +2326,13 @@ export async function updateOrderStatus(
     );
   }
   if (error || !data) return null;
+
+  // PEDIDO VENDIDO (059): o rascunho virou pedido — chegou à fábrica. A foto
+  // sai aqui, antes de qualquer ajuste. Não derruba o envio se falhar.
+  if (row.status === 'draft' && body.status !== 'draft') {
+    const foto = await guardarOriginal(data as Order, 'envio', approverId);
+    if (foto === 'falhou') console.error(`[059] pedido ${id} enviado sem a foto do Vendido`);
+  }
 
   // Lançou no Control: a fábrica passa a conhecer o pedido COMO ELE ESTÁ AGORA.
   // É desta foto que sai o aviso de "mudou depois de ir para o ERP" quando a

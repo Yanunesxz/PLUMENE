@@ -31,8 +31,12 @@ export interface PedidoOriginal {
   total: number | null;
   /** Quantas peças o pedido tinha na hora da foto. */
   pecas: number;
-  /** O que provocou a foto: alguém trocou as peças, ou veio o carimbo. */
-  motivo: 'edicao' | 'faturamento';
+  /**
+   * O que provocou a foto: o ENVIO (059 — o Vendido, tirado no instante em que
+   * o pedido sai do rascunho), alguém trocou as peças, ou veio o carimbo. As
+   * duas últimas só acontecem em pedido de antes da 059.
+   */
+  motivo: 'envio' | 'edicao' | 'faturamento';
   guardado_em: string;
   snapshot: Order & { items: ItemDaFoto[] };
 }
