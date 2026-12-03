@@ -4,7 +4,7 @@ import type { ProductWithPrice } from '@csb/shared';
 import { Button } from '../interface/Button.js';
 import { QuadradoDoTamanho } from './QuadradoDoTamanho.js';
 import { compararTamanho, ordenarGrade } from './grade.js';
-import { faixaDoTamanho, precoDoTamanho } from '@csb/shared';
+import { faixaDoTamanho, precoDoTamanho, rotuloDaBolinha } from '@csb/shared';
 import { cn, formatBRL } from '@/lib/utils';
 
 export interface PickedSize {
@@ -191,43 +191,60 @@ export function SeletorTamanho({ product, colorGroup, onClose, onConfirm }: Sele
                 Cores / Estampas:{' '}
                 <span className="text-foreground">{corSelecionada?.nome ?? '—'}</span>
               </p>
-              <div className="flex flex-wrap gap-2.5">
+              <div className="flex flex-wrap items-start gap-2.5">
                 {coresCatalogo.map((c) => {
                   const selecionada = c.codigo === (corSelecionada?.codigo ?? '');
                   const marcadas = qtdDaCor(c.codigo);
+                  // O número impresso embaixo da bolinha no catálogo ("Cor 1",
+                  // "Cor 2"…) — o mesmo que vai ao Control, para o representante
+                  // e o estoque falarem da mesma bolinha (Yan, 03/12/2026). O
+                  // nome continua em cima, no "Cores / Estampas". VARIADAS e cor
+                  // única não têm número: ficam sem rótulo, como no Control.
+                  const numero = rotuloDaBolinha(c);
                   return (
-                    <button
-                      key={c.codigo}
-                      type="button"
-                      title={c.nome ?? c.codigo}
-                      onClick={() => setCorAtiva(c.codigo)}
-                      aria-label={`Cor ${c.nome ?? c.codigo}`}
-                      aria-pressed={selecionada}
-                      className={cn(
-                        'relative flex h-11 w-11 items-center justify-center rounded-full border transition',
-                        selecionada
-                          ? 'border-foreground ring-2 ring-foreground/25'
-                          : 'border-border hover:border-foreground/50',
-                      )}
-                      style={fundoDaCor(c)}
-                    >
-                      {/* O selo escrito, como no catálogo — a bolinha cinza
-                          sozinha não diria nada. Sai da frente quando a cor
-                          está escolhida, para o check aparecer. */}
-                      {c.variadas && !selecionada && (
-                        <span className="select-none text-[8px] font-bold uppercase leading-none tracking-tight text-white">
-                          Variada
+                    <div key={c.codigo} className="flex w-11 flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        title={numero ? `${numero} · ${c.nome ?? c.codigo}` : (c.nome ?? c.codigo)}
+                        onClick={() => setCorAtiva(c.codigo)}
+                        aria-label={numero ? `${numero}, ${c.nome ?? c.codigo}` : `Cor ${c.nome ?? c.codigo}`}
+                        aria-pressed={selecionada}
+                        className={cn(
+                          'relative flex h-11 w-11 items-center justify-center rounded-full border transition',
+                          selecionada
+                            ? 'border-foreground ring-2 ring-foreground/25'
+                            : 'border-border hover:border-foreground/50',
+                        )}
+                        style={fundoDaCor(c)}
+                      >
+                        {/* O selo escrito, como no catálogo — a bolinha cinza
+                            sozinha não diria nada. Sai da frente quando a cor
+                            está escolhida, para o check aparecer. */}
+                        {c.variadas && !selecionada && (
+                          <span className="select-none text-[8px] font-bold uppercase leading-none tracking-tight text-white">
+                            Variada
+                          </span>
+                        )}
+                        {selecionada && (
+                          <Check className="h-4 w-4 text-white drop-shadow" strokeWidth={3} />
+                        )}
+                        {marcadas > 0 && (
+                          <span className="tnum absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-bold text-background">
+                            {marcadas}
+                          </span>
+                        )}
+                      </button>
+                      {numero && (
+                        <span
+                          className={cn(
+                            'tnum whitespace-nowrap text-[10px] leading-none',
+                            selecionada ? 'font-semibold text-foreground' : 'text-muted-foreground',
+                          )}
+                        >
+                          {numero}
                         </span>
                       )}
-                      {selecionada && (
-                        <Check className="h-4 w-4 text-white drop-shadow" strokeWidth={3} />
-                      )}
-                      {marcadas > 0 && (
-                        <span className="tnum absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-bold text-background">
-                          {marcadas}
-                        </span>
-                      )}
-                    </button>
+                    </div>
                   );
                 })}
               </div>

@@ -231,6 +231,9 @@ function chaveDoNome(nome: string): string {
  *
  * `null` quando a bolinha não tem número de verdade (código vazio, "00",
  * lixo): quem chama fica com o nome — número não se inventa.
+ *
+ * Desde 03/12/2026 é também o rótulo embaixo da bolinha no seletor de cores
+ * (SeletorTamanho) — a única tela com o número; o nome continua em cima.
  */
 export function rotuloDaBolinha(
   cor: Pick<CatalogColor, 'codigo' | 'variadas'> & { nome?: string | null },
