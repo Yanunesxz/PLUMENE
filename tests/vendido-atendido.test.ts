@@ -6,10 +6,12 @@ import {
   calcularAtendimento,
   donoDoPedidoNovo,
   entradaDoPedido,
+  entregaFaturada,
   entregaLancada,
   percentualDeAtendimento,
   repSugeridoParaOCliente,
   somarAtendimentoPorRep,
+  vendidoDoGrupo,
   type EntregaParaAtender,
 } from '@csb/shared';
 import { limitesDoMes } from '../apps/api/src/modules/orders/atendimento.service.js';
@@ -17,9 +19,10 @@ import { limitesDoMes } from '../apps/api/src/modules/orders/atendimento.service
 /**
  * PEDIDO VENDIDO × PEDIDO ATENDIDO (migração 059; Yan, 03/12/2026).
  *
- * Vendido = o pedido como CHEGOU (foto do envio). Atendido = o que foi lançado
- * no Control (num fracionado, a soma das entregas). O escritório lança EM NOME
- * do rep que manda pedido escrito ou planilha — e o pedido conta para ele.
+ * Vendido = o pedido como a Larissa APROVOU (foto da aprovação). Atendido = o
+ * que foi lançado no Control (num fracionado, a soma das entregas) e só FECHA
+ * quando volta faturado — até lá fica "em andamento". O escritório lança EM
+ * NOME do rep que manda pedido escrito ou planilha — e o pedido conta para ele.
  */
 
 const entrega = (o: Partial<EntregaParaAtender> = {}): EntregaParaAtender => ({
@@ -34,16 +37,28 @@ const entrega = (o: Partial<EntregaParaAtender> = {}): EntregaParaAtender => ({
 });
 
 describe('a conta do pedido', () => {
-  it('vendido 150, lançado 138: 92% em peças, com o número do Control', () => {
+  it('vendido 150, lançado 138: 92% em peças, em andamento até faturar', () => {
     const a = calcularAtendimento({
       vendido: { pecas: 150, total: 1500 },
       entregas: [entrega({ pecas: 138, total: 1380 })],
     });
-    expect(a.situacao).toBe('lancado');
+    expect(a.situacao).toBe('em_andamento');
     expect(a.percentual_pecas).toBe(92);
     expect(a.percentual_valor).toBe(92);
     expect(a.numeros).toEqual(['PL02727']);
     expect(a.sem_foto).toBe(false);
+  });
+
+  it('voltou faturado: fecha, e o R$ do Atendido é o da nota', () => {
+    const a = calcularAtendimento({
+      vendido: { pecas: 150, total: 1500 },
+      entregas: [entrega({ pecas: 138, total: 1380, invoiced: true, invoiced_total: 1200 })],
+    });
+    expect(a.situacao).toBe('faturado');
+    expect(a.entregas_pendentes).toBe(0);
+    expect(a.atendido.total).toBe(1200);
+    expect(a.percentual_valor).toBe(80);
+    expect(a.percentual_pecas).toBe(92);
   });
 
   it('enquanto não entra no Control, não há Atendido nem %', () => {
@@ -71,20 +86,23 @@ describe('a conta do pedido', () => {
     expect(a.entregas).toBe(3);
   });
 
-  it('fracionado com entrega ainda fora do Control: parcial', () => {
+  it('fracionado com uma entrega faturada e outra fora do Control: em andamento', () => {
     const a = calcularAtendimento({
       vendido: { pecas: 100, total: 1000 },
       entregas: [
-        entrega({ id: 'a', pecas: 50, total: 500 }),
+        entrega({ id: 'a', pecas: 50, total: 500, invoiced: true }),
         entrega({ id: 'b', pecas: 50, total: 500, status: 'approved', erp_order_id: null }),
       ],
     });
-    expect(a.situacao).toBe('parcial');
+    expect(a.situacao).toBe('em_andamento');
     expect(a.entregas_pendentes).toBe(1);
   });
 
-  it('lançado sem número (12/11/2026) também é atendido', () => {
-    expect(entregaLancada({ status: 'sent_erp', invoiced: false, erp_order_id: null })).toBe(true);
+  it('lançado conta no Atendido; só faturado fecha', () => {
+    expect(entregaLancada({ status: 'sent_erp', invoiced: false, erp_order_id: 'PL1' })).toBe(true);
+    expect(entregaFaturada({ status: 'sent_erp', invoiced: false })).toBe(false);
+    expect(entregaFaturada({ status: 'sent_erp', invoiced: true })).toBe(true);
+    expect(entregaFaturada({ status: 'rejected', invoiced: true })).toBe(false);
   });
 
   it('entrega cancelada não é atendida, mesmo com número do Control', () => {
@@ -104,6 +122,33 @@ describe('a conta do pedido', () => {
     expect(a.percentual_pecas).toBe(100);
   });
 
+  it('fracionado DEPOIS de aprovar: a foto da raiz vale para o grupo', () => {
+    const v = vendidoDoGrupo({
+      raiz: { foto: { pecas: 150, total: 1500, guardado_em: '2026-12-01T10:00:00Z' }, split_at: '2026-12-02T10:00:00Z' },
+      fotos: new Map([['b', { pecas: 999, total: 9990 }]]),
+      entregas: [entrega({ id: 'a', pecas: 100 }), entrega({ id: 'b', pecas: 50 })],
+    });
+    expect(v).toEqual({ pecas: 150, total: 1500 });
+  });
+
+  it('fracionado ANTES de aprovar: soma as fotos de cada entrega (a sem foto entra como está)', () => {
+    const v = vendidoDoGrupo({
+      raiz: { foto: { pecas: 60, total: 600, guardado_em: '2026-12-03T10:00:00Z' }, split_at: '2026-12-02T10:00:00Z' },
+      fotos: new Map([['a', { pecas: 60, total: 600 }]]),
+      entregas: [entrega({ id: 'a', pecas: 55, total: 550 }), entrega({ id: 'b', pecas: 40, total: 400 })],
+    });
+    expect(v).toEqual({ pecas: 100, total: 1000 });
+  });
+
+  it('fracionado sem nenhuma foto: sem Vendido (usa o pedido de hoje)', () => {
+    const v = vendidoDoGrupo({
+      raiz: { foto: null, split_at: '2026-12-02T10:00:00Z' },
+      fotos: new Map(),
+      entregas: [entrega({ id: 'a' })],
+    });
+    expect(v).toBeNull();
+  });
+
   it('vendido zero não tem percentual', () => {
     expect(percentualDeAtendimento(10, 0)).toBeNull();
     expect(percentualDeAtendimento(1, 3)).toBe(33.3);
@@ -111,19 +156,26 @@ describe('a conta do pedido', () => {
 });
 
 describe('o mês por representante', () => {
-  const lancado = (rep_id: string, vendido: number, atendido: number) => ({
+  const faturado = (rep_id: string, vendido: number, atendido: number) => ({
     rep_id,
     atendimento: calcularAtendimento({
       vendido: { pecas: vendido, total: vendido * 10 },
-      entregas: [entrega({ pecas: atendido, total: atendido * 10 })],
+      entregas: [entrega({ pecas: atendido, total: atendido * 10, invoiced: true })],
     }),
   });
 
-  it('só o pedido com tudo lançado entra no %; o resto é contado à parte', () => {
+  it('só o pedido FATURADO entra no %; lançado sem faturar e não lançado esperam à parte', () => {
     const r = somarAtendimentoPorRep(
       [
-        lancado('simone', 100, 90),
-        lancado('simone', 100, 100),
+        faturado('simone', 100, 90),
+        faturado('simone', 100, 100),
+        {
+          rep_id: 'simone',
+          atendimento: calcularAtendimento({
+            vendido: { pecas: 300, total: 3000 },
+            entregas: [entrega({ pecas: 10, total: 100 })],
+          }),
+        },
         {
           rep_id: 'simone',
           atendimento: calcularAtendimento({
@@ -144,14 +196,14 @@ describe('o mês por representante', () => {
     expect(r).toHaveLength(1);
     expect(r[0]!.rep_nome).toBe('SIMONE');
     expect(r[0]!.pedidos).toBe(2);
-    expect(r[0]!.aguardando).toBe(1);
+    expect(r[0]!.aguardando).toBe(2);
     expect(r[0]!.cancelados).toBe(1);
     expect(r[0]!.percentual_pecas).toBe(95);
     expect(r[0]!.vendido.total).toBe(2000);
   });
 
   it('quem atendeu pior vem primeiro', () => {
-    const r = somarAtendimentoPorRep([lancado('a', 100, 100), lancado('b', 100, 60)]);
+    const r = somarAtendimentoPorRep([faturado('a', 100, 100), faturado('b', 100, 60)]);
     expect(r.map((x) => x.rep_id)).toEqual(['b', 'a']);
   });
 
@@ -281,7 +333,7 @@ describe('a Larissa lança o pedido escrito da Simone', () => {
     await app?.close();
   });
 
-  it('o pedido nasce da Simone, com o desconto dela, digitado pela Larissa — e o Vendido é fotografado', async () => {
+  it('o pedido nasce da Simone, com o desconto dela, digitado pela Larissa — e vai para a aprovação sem foto', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/orders',
@@ -296,8 +348,9 @@ describe('a Larissa lança o pedido escrito da Simone', () => {
     expect(gravado.total).toBe(950);
     expect(gravado.status).toBe('pending_approval');
     expect(gravado.import_source).toBe('planilha');
+    // O Vendido só congela quando a Larissa APROVA — na fila ainda não há foto.
     const foto = fake.gravacoes.find((g) => g.tabela === 'order_originals' && g.operacao === 'insert');
-    expect((foto?.valores as { motivo?: string } | undefined)?.motivo).toBe('envio');
+    expect(foto).toBeUndefined();
   });
 });
 

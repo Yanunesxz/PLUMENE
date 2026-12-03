@@ -21,8 +21,8 @@ const corDoPct = (n: number | null): string =>
 /**
  * PEDIDO VENDIDO × ATENDIDO POR REPRESENTANTE (059, Yan 03/12/2026).
  *
- * O mês é o do pedido que CHEGOU. Entra no % só o pedido com tudo lançado no
- * Control; o que ainda espera aparece contado ao lado, sem puxar o % para
+ * O mês é o do pedido que CHEGOU. Entra no % só o pedido que voltou FATURADO
+ * do Control; o que ainda espera aparece contado ao lado, sem puxar o % para
  * baixo. Quem atendeu pior vem primeiro — a conta é da API
  * (`somarAtendimentoPorRep`, shared).
  */
@@ -126,9 +126,10 @@ export function AtendimentoDaEquipe({ competencia }: { competencia: string }) {
 
       {dados && (
         <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
-          Entra no % só o pedido com tudo lançado no Control. “Aguardando” ainda não foi lançado.
+          Entra no % só o pedido que voltou faturado do Control. “Aguardando” ainda não voltou faturado
+          (pode nem ter sido lançado).
           {dados.sem_foto > 0 &&
-            ` ${dados.sem_foto} pedido${dados.sem_foto === 1 ? '' : 's'} de antes da cópia do envio usam o pedido como está hoje.`}
+            ` ${dados.sem_foto} pedido${dados.sem_foto === 1 ? '' : 's'} sem a cópia da aprovação usam o pedido como está hoje.`}
         </p>
       )}
     </section>

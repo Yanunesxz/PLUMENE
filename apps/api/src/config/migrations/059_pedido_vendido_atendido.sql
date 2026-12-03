@@ -6,8 +6,9 @@
 -- Pedido do Yan (03/12/2026): ver as duas versões do pedido — a que CHEGOU
 -- (Vendido) e a que foi lançada no Control (Atendido), com o % entre elas.
 --
--- O Vendido é a foto de `order_originals` (044), que passa a ser tirada no
--- ENVIO (motivo 'envio'), não mais só no primeiro corte. A tabela não muda:
+-- O Vendido é a foto de `order_originals` (044), que passa a ser tirada na
+-- APROVAÇÃO (motivo 'aprovacao'), não mais só no primeiro corte. O Atendido
+-- fecha quando o pedido volta FATURADO. A tabela não muda:
 -- `motivo` é TEXT sem CHECK. O que esta migração acrescenta é só o "de onde
 -- veio" que o pedido ainda não guardava: a planilha.
 --

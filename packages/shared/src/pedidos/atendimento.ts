@@ -13,11 +13,14 @@ import { mesmoCodigo } from '../cadastro/codigoErp.js';
  *
  * Por isso:
  *
- *   VENDIDO  = o pedido como chegou à fábrica (rep, loja, vitrine, planilha
- *              importada ou pedido escrito que o escritório digitou). É a foto
- *              de `order_originals`, tirada no ENVIO — antes de qualquer ajuste.
- *   ATENDIDO = o que foi lançado no Control. Num pedido fracionado, a soma das
- *              entregas lançadas (PL02727 + PL02728 + …).
+ *   VENDIDO  = o pedido como a Larissa APROVOU (Yan: "chega pedido de um rep,
+ *              ela aprova, vira o vendido"). É a foto de `order_originals`,
+ *              tirada na aprovação; o que ela ajusta antes de aprovar entra.
+ *   ATENDIDO = o que saiu do Control. Ela lança, volta e digita o número que o
+ *              Control gerou (obrigatório desde a 059); depois ainda mexe LÁ
+ *              DENTRO, e o que vale é o que volta FATURADO no relatório do mês.
+ *              Até lá o Atendido é o lançado e o % fica "em andamento". Num
+ *              pedido fracionado, a soma das entregas (PL02727 + PL02728 + …).
  *   % DE ATENDIMENTO = Atendido ÷ Vendido, em peças e em valor.
  *
  * Numeração: nenhuma nova. O Vendido é o número do app (#57); o Atendido mostra
@@ -82,28 +85,42 @@ export interface EntregaParaAtender {
   order_number: number | null;
   status: OrderStatus;
   invoiced: boolean;
+  /** R$ do pedido no app (com desconto). */
   total: number | null;
+  /** O valor que a nota fechou (027), quando informado. Ganha do `total`. */
+  invoiced_total?: number | null;
   pecas: number;
   erp_order_id: string | null;
 }
 
 /**
- * A entrega já está NO CONTROL? Lançada (`sent_erp`, com ou sem número — o
- * "lançar sem número" de 12/11/2026 também conta) ou com o carimbo de
- * faturado. Cancelada não é atendida, mesmo que tenha passado por lá.
+ * A entrega já ENTROU no Control? Lançada (`sent_erp`), com número ou com o
+ * carimbo de faturado. Cancelada não conta, mesmo que tenha passado por lá.
  */
 export function entregaLancada(e: Pick<EntregaParaAtender, 'status' | 'invoiced' | 'erp_order_id'>): boolean {
   if (e.status === 'rejected') return false;
   return e.status === 'sent_erp' || e.invoiced || !!e.erp_order_id;
 }
 
+/**
+ * A entrega já SAIU FATURADA? É isto que fecha o Atendido (Yan, 03/12/2026):
+ * depois de lançar, a Larissa ainda mexe no pedido DENTRO do Control, e o que
+ * vale é o que volta faturado no relatório do mês.
+ */
+export function entregaFaturada(e: Pick<EntregaParaAtender, 'status' | 'invoiced'>): boolean {
+  return e.status !== 'rejected' && e.invoiced;
+}
+
 export type SituacaoDoAtendimento =
   /** Nada do pedido entrou no Control ainda: ainda não há Atendido. */
   | 'aguardando'
-  /** Parte das entregas foi lançada, parte não. */
-  | 'parcial'
-  /** Tudo o que restou do pedido está no Control. */
-  | 'lancado'
+  /**
+   * Entrou no Control, mas nem tudo voltou faturado. O % é provisório: é o que
+   * foi lançado, e ainda pode mudar lá dentro até a nota.
+   */
+  | 'em_andamento'
+  /** Tudo o que restou do pedido voltou faturado: a conta fechou. */
+  | 'faturado'
   /** O pedido inteiro foi cancelado: nada foi atendido. */
   | 'cancelado';
 
@@ -118,14 +135,14 @@ export interface AtendimentoDoPedido {
   /** Atendido ÷ Vendido em R$. Nulo enquanto aguarda ou sem valor. */
   percentual_valor: number | null;
   /**
-   * O Vendido não tem foto: pedido de antes da 059 que ninguém editou. A conta
-   * usa o pedido como está — o que é exato quando ninguém mexeu, e é o melhor
-   * que existe quando mexeram. A tela avisa.
+   * O Vendido não tem foto: pedido de antes da 059. A conta usa o pedido como
+   * está — exato quando ninguém mexeu, o melhor que existe quando mexeram. A
+   * tela avisa.
    */
   sem_foto: boolean;
   /** Quantas entregas compõem o pedido (1 = não fracionado). */
   entregas: number;
-  /** Quantas ainda não foram lançadas. */
+  /** Quantas ainda não voltaram faturadas. */
   entregas_pendentes: number;
 }
 
@@ -142,13 +159,41 @@ const somaDinheiro = (valores: Array<number | null>): number | null => {
   return Number((valores as number[]).reduce((s, v) => s + Number(v), 0).toFixed(2));
 };
 
+/** O R$ que conta no Atendido: o da nota quando voltou faturado, senão o do pedido. */
+const valorAtendido = (e: EntregaParaAtender): number | null =>
+  e.invoiced && e.invoiced_total != null ? Number(e.invoiced_total) : e.total;
+
+/**
+ * O Vendido de um pedido FRACIONADO (057).
+ *
+ * O Vendido congela na APROVAÇÃO (Yan, 03/12/2026). Fracionar depois de
+ * aprovar fotografa o pedido inteiro antes de dividir — a foto da raiz vale
+ * para o grupo. Fracionar ANTES de aprovar não fotografa nada (ainda não há
+ * Vendido): cada entrega é aprovada e fotografada sozinha, e o Vendido do
+ * grupo é a soma delas. A que ainda não tem foto entra como está.
+ */
+export function vendidoDoGrupo(entrada: {
+  raiz: { foto: (LadoDoPedido & { guardado_em: string }) | null; split_at: string | null };
+  fotos: ReadonlyMap<string, LadoDoPedido>;
+  entregas: readonly EntregaParaAtender[];
+}): LadoDoPedido | null {
+  const { raiz, fotos, entregas } = entrada;
+  if (raiz.foto && (!raiz.split_at || Date.parse(raiz.foto.guardado_em) <= Date.parse(raiz.split_at))) {
+    return { pecas: raiz.foto.pecas, total: raiz.foto.total };
+  }
+  const vivas = entregas.filter((e) => e.status !== 'rejected');
+  if (!vivas.some((e) => fotos.has(e.id))) return null;
+  const lados = vivas.map((e) => fotos.get(e.id) ?? { pecas: e.pecas, total: e.total });
+  return { pecas: lados.reduce((s, l) => s + l.pecas, 0), total: somaDinheiro(lados.map((l) => l.total)) };
+}
+
 /**
  * A conta do pedido.
  *
- * `vendido` é a foto do envio; nulo = sem foto, e aí o Vendido é a soma das
- * entregas como estão hoje (canceladas fora — quem não chegou à fábrica não
- * pode virar "vendido" de trás para a frente… a não ser que TUDO tenha sido
- * cancelado, e então o pedido inteiro é o vendido e nada foi atendido).
+ * `vendido` é a foto da aprovação; nulo = sem foto, e aí o Vendido é a soma
+ * das entregas como estão hoje (canceladas fora, a não ser que TUDO tenha
+ * sido cancelado). O Atendido soma o que entrou no Control — pelo valor da
+ * nota quando já voltou faturado — e só FECHA quando tudo voltou faturado.
  */
 export function calcularAtendimento(entrada: {
   vendido: LadoDoPedido | null;
@@ -157,7 +202,7 @@ export function calcularAtendimento(entrada: {
   const { entregas } = entrada;
   const vivas = entregas.filter((e) => e.status !== 'rejected');
   const lancadas = vivas.filter(entregaLancada);
-  const pendentes = vivas.filter((e) => !entregaLancada(e));
+  const pendentes = vivas.filter((e) => !entregaFaturada(e));
 
   const semFoto = entrada.vendido == null;
   const baseSemFoto = vivas.length > 0 ? vivas : entregas;
@@ -168,7 +213,7 @@ export function calcularAtendimento(entrada: {
 
   const atendido: LadoDoPedido = {
     pecas: lancadas.reduce((s, e) => s + e.pecas, 0),
-    total: lancadas.length > 0 ? somaDinheiro(lancadas.map((e) => e.total)) : 0,
+    total: lancadas.length > 0 ? somaDinheiro(lancadas.map(valorAtendido)) : 0,
   };
 
   const situacao: SituacaoDoAtendimento =
@@ -177,10 +222,10 @@ export function calcularAtendimento(entrada: {
       : lancadas.length === 0
         ? 'aguardando'
         : pendentes.length > 0
-          ? 'parcial'
-          : 'lancado';
+          ? 'em_andamento'
+          : 'faturado';
 
-  const temConta = situacao === 'lancado' || situacao === 'parcial' || situacao === 'cancelado';
+  const temConta = situacao !== 'aguardando';
 
   return {
     vendido,
@@ -209,9 +254,9 @@ export interface AtendimentoParaSomar {
 export interface AtendimentoDoRep {
   rep_id: string;
   rep_nome: string | null;
-  /** Pedidos com a conta fechada (tudo lançado). São os que entram no %. */
+  /** Pedidos com a conta FECHADA (tudo voltou faturado). São os que entram no %. */
   pedidos: number;
-  /** Pedidos esperando lançamento (inteiros ou em parte): fora do %. */
+  /** Pedidos que ainda não voltaram faturados (sem lançar ou em andamento): fora do %. */
   aguardando: number;
   /** Pedidos cancelados inteiros: fora do %, contados à parte. */
   cancelados: number;
@@ -224,9 +269,9 @@ export interface AtendimentoDoRep {
 /**
  * Soma o mês por representante.
  *
- * Só entra no % o pedido com a conta FECHADA (`lancado`): pedido que ainda
- * espera lançamento puxaria o % para baixo sem que nada tenha sido cortado, e
- * o parcial ainda tem entrega por vir. Cancelado inteiro fica de fora também —
+ * Só entra no % o pedido com a conta FECHADA (`faturado`, Yan 03/12/2026):
+ * o que ainda não voltou faturado pode mudar dentro do Control, e o que nem
+ * foi lançado puxaria o % para baixo sem que nada tenha sido cortado. Cancelado inteiro fica de fora também —
  * cancelamento tem motivo próprio (053) e não é corte de estoque; ele aparece
  * contado ao lado.
  */
@@ -255,7 +300,7 @@ export function somarAtendimentoPorRep(
       r.cancelados += 1;
       continue;
     }
-    if (a.situacao !== 'lancado') {
+    if (a.situacao !== 'faturado') {
       r.aguardando += 1;
       continue;
     }

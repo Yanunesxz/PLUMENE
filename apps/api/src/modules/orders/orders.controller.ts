@@ -1010,6 +1010,14 @@ export async function updateStatusHandler(request: FastifyRequest, reply: Fastif
       });
       return;
     }
+    if (err instanceof Error && err.message === 'SEM_NUMERO_DESLIGADO') {
+      await reply.status(400).send({
+        error: 'O número do Control é obrigatório para lançar: lance no Control e digite o número que ele gerou',
+        code: 'ERP_NUMBER_REQUIRED',
+        statusCode: 400,
+      });
+      return;
+    }
     if (err instanceof Error && err.message === 'SEM_NUMERO_SO_FINANCEIRO') {
       await reply.status(403).send({
         error: 'Marcar como lançado sem o número do Control é só do financeiro',

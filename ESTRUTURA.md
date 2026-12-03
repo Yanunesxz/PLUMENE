@@ -285,8 +285,8 @@ apps/api/src/
 │                                   bancos em _tools/SQL-PARA-RODAR-058.sql (termina com o NOTIFY)
 │       └── 059_pedido_vendido_atendido.sql → orders.import_source ('planilha' = "Importar pedido") + índice
 │                                   order_originals(company_id, guardado_em). PEDIDO VENDIDO × ATENDIDO (Yan,
-│                                   03/12/2026): a foto da 044 passa a ser tirada no ENVIO (motivo 'envio') e é o
-│                                   Vendido; o Atendido é o que foi lançado no Control (soma das entregas da 057).
+│                                   03/12/2026): a foto da 044 passa a ser tirada na APROVAÇÃO (motivo 'aprovacao') e é o
+│                                   Vendido; o Atendido é o que volta FATURADO (lançado = em andamento; soma das 057).
 │                                   Conta em shared/pedidos/atendimento.ts; painel em GET /reps/atendimento.
 │                                   É A ÚLTIMA: o próximo número se combina por mensagem antes do commit
 │

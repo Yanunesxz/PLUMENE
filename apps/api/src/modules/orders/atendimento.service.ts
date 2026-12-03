@@ -6,6 +6,7 @@ import {
   calcularAtendimento,
   competenciaDe,
   somarAtendimentoPorRep,
+  vendidoDoGrupo,
   type AtendimentoDoPedido,
   type AtendimentoDoRep,
   type AtendimentoParaSomar,
@@ -19,8 +20,9 @@ import {
  * PEDIDO VENDIDO × PEDIDO ATENDIDO (059) — as leituras do banco.
  *
  * A conta mora em `@csb/shared` (`calcularAtendimento`); aqui só se junta o que
- * ela precisa: a FOTO do envio (`order_originals`, o Vendido) e as ENTREGAS do
- * pedido (ele mesmo, ou o grupo inteiro quando foi fracionado — 057).
+ * ela precisa: a FOTO da aprovação (`order_originals`, o Vendido) e as ENTREGAS
+ * do pedido (ele mesmo, ou o grupo inteiro quando foi fracionado — 057), com o
+ * valor faturado de cada uma.
  *
  * Nada aqui derruba quem chamou: o detalhe do pedido sem o bloco de
  * atendimento continua sendo o detalhe do pedido.
@@ -32,9 +34,11 @@ interface LinhaDaEntrega {
   status: OrderStatus;
   invoiced: boolean | null;
   total: number | string | null;
+  invoiced_total?: number | string | null;
   erp_order_id: string | null;
   rep_id?: string;
   split_group_id?: string | null;
+  split_at?: string | null;
   items?: Array<{ quantity: number | null }> | null;
 }
 
@@ -42,6 +46,7 @@ interface LinhaDaFoto {
   order_id: string;
   pecas: number | null;
   total: number | string | null;
+  guardado_em: string;
 }
 
 const pecasDe = (itens: Array<{ quantity?: number | null }> | null | undefined): number =>
@@ -53,6 +58,7 @@ const comoEntrega = (l: LinhaDaEntrega): EntregaParaAtender => ({
   status: l.status,
   invoiced: l.invoiced === true,
   total: l.total == null ? null : Number(l.total),
+  invoiced_total: l.invoiced_total == null ? null : Number(l.invoiced_total),
   pecas: pecasDe(l.items),
   erp_order_id: l.erp_order_id ?? null,
 });
@@ -69,9 +75,8 @@ async function temFracionamento(): Promise<boolean> {
 }
 
 /**
- * A conta de UM pedido, para o detalhe. Num fracionado, a conta é do grupo:
- * o Vendido é a foto da entrega 1 (o pedido de origem, fotografado antes de
- * dividir) e o Atendido soma as entregas lançadas.
+ * A conta de UM pedido, para o detalhe. Num fracionado, a conta é do grupo
+ * (o Vendido sai de `vendidoDoGrupo`; o Atendido soma as entregas).
  */
 export async function lerAtendimentoDoPedido(
   pedido: OrderWithItems,
@@ -81,50 +86,78 @@ export async function lerAtendimentoDoPedido(
   if (pedido.status === 'draft') return null;
   try {
     const grupo = pedido.split_group_id ?? null;
-    const raiz = grupo ?? pedido.id;
 
-    let entregas: EntregaParaAtender[];
-    if (grupo) {
-      const { data, error } = await supabase
-        .from('orders')
-        .select('id, order_number, status, invoiced, total, erp_order_id, items:order_items(quantity)')
-        .eq('company_id', company_id)
-        .eq('split_group_id', grupo);
-      if (error || !Array.isArray(data)) return null;
-      entregas = (data as unknown as LinhaDaEntrega[]).map(comoEntrega);
-    } else {
-      entregas = [
-        comoEntrega({
-          id: pedido.id,
-          order_number: pedido.order_number ?? null,
-          status: pedido.status,
-          invoiced: pedido.invoiced ?? false,
-          total: pedido.total,
-          erp_order_id: pedido.erp_order_id ?? null,
-          items: pedido.items,
-        }),
-      ];
+    if (!grupo) {
+      const entrega = comoEntrega({
+        id: pedido.id,
+        order_number: pedido.order_number ?? null,
+        status: pedido.status,
+        invoiced: pedido.invoiced ?? false,
+        total: pedido.total,
+        invoiced_total: pedido.invoiced_total ?? null,
+        erp_order_id: pedido.erp_order_id ?? null,
+        items: pedido.items,
+      });
+      // A foto já veio no detalhe (lerOriginal).
+      const foto = pedido.original ? { pecas: pedido.original.pecas, total: pedido.original.total } : null;
+      return calcularAtendimento({ vendido: foto, entregas: [entrega] });
     }
 
-    // A foto da raiz: quando o pedido aberto É a raiz, ela já veio no detalhe.
-    let foto: LadoDoPedido | null = null;
-    if (pedido.original && pedido.original.order_id === raiz) {
-      foto = { pecas: pedido.original.pecas, total: pedido.original.total };
-    } else if (await temFotos()) {
-      const { data } = await supabase
-        .from('order_originals')
-        .select('order_id, pecas, total')
-        .eq('company_id', company_id)
-        .eq('order_id', raiz)
-        .maybeSingle();
-      foto = comoVendido(data as LinhaDaFoto | null);
-    }
-
-    return calcularAtendimento({ vendido: foto, entregas });
+    const { data, error } = await supabase
+      .from('orders')
+      .select(`${COLUNAS_DA_ENTREGA}, split_at`)
+      .eq('company_id', company_id)
+      .eq('split_group_id', grupo);
+    if (error || !Array.isArray(data)) return null;
+    const linhas = data as unknown as LinhaDaEntrega[];
+    const entregas = linhas.map(comoEntrega);
+    const fotos = await lerFotos(
+      company_id,
+      linhas.map((l) => l.id),
+    );
+    const raiz = linhas.find((l) => l.id === grupo);
+    return calcularAtendimento({ vendido: vendidoDoGrupoComFotos(grupo, raiz?.split_at ?? null, fotos, entregas), entregas });
   } catch (e) {
     console.error(`[059] falha ao calcular o atendimento do pedido ${pedido.id}:`, e);
     return null;
   }
+}
+
+const COLUNAS_DA_ENTREGA =
+  'id, order_number, status, invoiced, invoiced_total, total, erp_order_id, items:order_items(quantity)';
+
+/** As fotos (o Vendido) de uma lista de pedidos, por id. */
+async function lerFotos(company_id: string, ids: string[]): Promise<Map<string, LinhaDaFoto>> {
+  const fotos = new Map<string, LinhaDaFoto>();
+  if (ids.length === 0 || !(await temFotos())) return fotos;
+  for (const lote of emLotes(ids)) {
+    const { data, error } = await supabase
+      .from('order_originals')
+      .select('order_id, pecas, total, guardado_em')
+      .eq('company_id', company_id)
+      .in('order_id', lote);
+    if (error) throw new Error(error.message);
+    for (const f of (data ?? []) as LinhaDaFoto[]) fotos.set(f.order_id, f);
+  }
+  return fotos;
+}
+
+/** O Vendido do grupo, a partir das fotos lidas (ver `vendidoDoGrupo`). */
+function vendidoDoGrupoComFotos(
+  grupo: string,
+  split_at: string | null,
+  fotos: Map<string, LinhaDaFoto>,
+  entregas: EntregaParaAtender[],
+): LadoDoPedido | null {
+  const daRaiz = fotos.get(grupo);
+  return vendidoDoGrupo({
+    raiz: {
+      foto: daRaiz ? { ...comoVendido(daRaiz)!, guardado_em: daRaiz.guardado_em } : null,
+      split_at,
+    },
+    fotos: new Map([...fotos.entries()].map(([id, f]) => [id, comoVendido(f)!])),
+    entregas,
+  });
 }
 
 /** Os limites do mês em horário de Brasília (a competência é AAAA-MM-01). */
@@ -135,7 +168,7 @@ export function limitesDoMes(competencia: string): { de: string; ate: string } {
   return { de: fmt(a, m), ate: fmt(prox.a, prox.m) };
 }
 
-const COLUNAS_DO_MES = 'id, order_number, status, invoiced, total, erp_order_id, rep_id, items:order_items(quantity)';
+const COLUNAS_DO_MES = `${COLUNAS_DA_ENTREGA}, rep_id`;
 
 /**
  * O mês por representante — o painel do escritório.
@@ -150,7 +183,7 @@ export async function atendimentoDoMes(
 ): Promise<{ reps: AtendimentoDoRep[]; sem_foto: number }> {
   const { de, ate } = limitesDoMes(competencia);
   const fracionamento = await temFracionamento();
-  const colunas = fracionamento ? `${COLUNAS_DO_MES}, split_group_id` : COLUNAS_DO_MES;
+  const colunas = fracionamento ? `${COLUNAS_DO_MES}, split_group_id, split_at` : COLUNAS_DO_MES;
 
   // 1. Os pedidos que CHEGARAM no mês. Página a página: o PostgREST corta em mil.
   const doMes: LinhaDaEntrega[] = [];
@@ -189,27 +222,21 @@ export async function atendimentoDoMes(
     }
   }
 
-  // 3. As fotos do envio.
-  const fotos = new Map<string, LinhaDaFoto>();
-  if (await temFotos()) {
-    for (const lote of emLotes(raizes.map((l) => l.id))) {
-      const { data, error } = await supabase
-        .from('order_originals')
-        .select('order_id, pecas, total')
-        .eq('company_id', company_id)
-        .in('order_id', lote);
-      if (error) throw new Error(error.message);
-      for (const f of (data ?? []) as LinhaDaFoto[]) fotos.set(f.order_id, f);
-    }
-  }
+  // 3. As fotos da aprovação — das raízes e de todas as entregas dos grupos.
+  const idsComFoto = [
+    ...raizes.map((l) => l.id),
+    ...[...porGrupo.values()].flat().map((l) => l.id),
+  ];
+  const fotos = await lerFotos(company_id, [...new Set(idsComFoto)]);
 
   let semFoto = 0;
   const linhas: AtendimentoParaSomar[] = raizes.map((raiz) => {
-    const entregas = raiz.split_group_id ? (porGrupo.get(raiz.id) ?? [raiz]) : [raiz];
-    const atendimento = calcularAtendimento({
-      vendido: comoVendido(fotos.get(raiz.id)),
-      entregas: entregas.map(comoEntrega),
-    });
+    const doGrupo = raiz.split_group_id ? (porGrupo.get(raiz.id) ?? [raiz]) : [raiz];
+    const entregas = doGrupo.map(comoEntrega);
+    const vendido = raiz.split_group_id
+      ? vendidoDoGrupoComFotos(raiz.id, raiz.split_at ?? null, fotos, entregas)
+      : comoVendido(fotos.get(raiz.id));
+    const atendimento = calcularAtendimento({ vendido, entregas });
     if (atendimento.sem_foto) semFoto += 1;
     return { rep_id: raiz.rep_id!, atendimento };
   });

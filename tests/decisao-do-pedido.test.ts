@@ -101,10 +101,10 @@ describe('quem vê o botão "Lançar no ERP"', () => {
     expect(podeLancarNoErp('financeiro', 'approved', true)).toBe(false);
   });
 
-  it('marcar lançado SEM o número é só do financeiro, no aprovado sem nota e sem solicitação', () => {
+  it('marcar lançado SEM o número foi desligado (059): ninguém mais vê o botão', () => {
     const aprovado = { status: 'approved' as const, invoiced: false, erp_requested_at: null };
-    expect(podeMarcarLancadoSemNumero('financeiro', aprovado)).toBe(true);
-    // "APENAS para o financeiro" (Yan, 12/11/2026) — nem o admin.
+    // Yan, 03/12/2026: o número do Control é obrigatório — nem o financeiro.
+    expect(podeMarcarLancadoSemNumero('financeiro', aprovado)).toBe(false);
     expect(podeMarcarLancadoSemNumero('admin', aprovado)).toBe(false);
     expect(podeMarcarLancadoSemNumero('manager', aprovado)).toBe(false);
     expect(podeMarcarLancadoSemNumero('rep', aprovado)).toBe(false);

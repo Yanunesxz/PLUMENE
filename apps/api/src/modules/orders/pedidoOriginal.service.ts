@@ -15,13 +15,12 @@ import type { Order, PedidoOriginal } from '@csb/shared';
  * mudança é a própria montagem, não um corte. O "como foi faturado" não
  * precisa de cópia: depois do carimbo o pedido não muda mais.
  *
- * Desde a 059 (Yan, 03/12/2026) esta foto é o PEDIDO VENDIDO e é tirada no
- * ENVIO — no instante em que o pedido sai do rascunho, venha de onde vier
- * (rep, loja, vitrine, planilha, escritório). Tirar só no primeiro corte
- * deixava escapar o que muda sem passar por "Editar peças": o fracionamento
- * (057), por exemplo, tirava peças do pedido sem foto nenhuma. Os pontos de
- * edição e de faturamento continuam chamando — para pedido de antes da 059
- * que ainda não tem foto.
+ * Desde a 059 (Yan, 03/12/2026) esta foto é o PEDIDO VENDIDO e é tirada na
+ * APROVAÇÃO: "chega pedido de um rep, ela aprova, vira o vendido". Venha de
+ * onde vier (rep, loja, vitrine, planilha, escritório), o que a Larissa ajusta
+ * na fila antes de aprovar entra no Vendido; o que muda depois é corte. Os
+ * pontos de edição, fracionamento e faturamento continuam chamando — para o
+ * pedido aprovado antes da 059, que ainda não tem foto.
  */
 
 /** `order_originals` vem da 044 — o código sobe antes do SQL, como sempre. */
@@ -53,11 +52,16 @@ function contarPecas(itens: Array<{ quantity?: number | null }>): number {
  */
 export async function guardarOriginal(
   order: Pick<Order, 'id' | 'company_id' | 'status'>,
-  motivo: 'envio' | 'edicao' | 'faturamento',
+  motivo: 'aprovacao' | 'edicao' | 'faturamento',
   quem?: string | null,
-): Promise<'guardada' | 'ja_tinha' | 'sem_tabela' | 'falhou'> {
+): Promise<'guardada' | 'ja_tinha' | 'antes_da_aprovacao' | 'sem_tabela' | 'falhou'> {
   // Rascunho não tem original: ele AINDA é a montagem.
   if (order.status === 'draft') return 'ja_tinha';
+  // Antes de a Larissa aprovar também não (059): o que ela ajusta na fila É
+  // parte do Vendido, que congela na aprovação. Só a própria aprovação fotografa.
+  if (motivo !== 'aprovacao' && (order.status === 'pending_rep' || order.status === 'pending_approval')) {
+    return 'antes_da_aprovacao';
+  }
   // Um soluço do banco na sonda NÃO é "tabela ausente": seguir como se fosse
   // deixaria a edição de peças gravar sem a foto, e o original sumiria para
   // sempre. Na dúvida, 'falhou' — quem edita recusa e o usuário tenta de novo.

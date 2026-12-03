@@ -1302,13 +1302,15 @@ describe('o dia da compra', () => {
 // ─── Editar peças sem a foto do original ────────────────────────────────────
 
 describe('editar peças quando a foto do original falha', () => {
+  // Aprovado: é o Vendido (059) que precisa ser guardado antes do ajuste. Na
+  // fila de aprovação ainda não há Vendido, e a edição não fotografa.
   const PEDIDO = {
     data: {
       id: 'o1',
       company_id: EMPRESA,
       rep_id: REP,
       customer_id: 'c1',
-      status: 'pending_approval',
+      status: 'approved',
       invoiced: false,
       price_table_id: 't1',
       total: 100,
@@ -1349,6 +1351,23 @@ describe('editar peças quando a foto do original falha', () => {
       await app.close();
     }
   }, 60_000);
+
+  it('na fila de aprovação a edição não fotografa (ainda não há Vendido) e segue', async () => {
+    const { setOrderItems, fake } = await servicoDePedidos(
+      {
+        orders: { ...PEDIDO, data: { ...PEDIDO.data, status: 'pending_approval' } },
+        order_originals: FOTO_RECUSADA,
+        product_prices: { data: [{ product_id: 'p1', price: 10, price_larger: null }], error: null },
+        order_items: { data: [], error: null },
+      },
+      ['order_erp_sync'],
+    );
+
+    const r = await setOrderItems('o1', EMPRESA, 'ger-1', 'manager', [{ product_id: 'p1', quantity: 1 }]);
+
+    expect(r.ok).toBe(true);
+    expect(fake.gravacoes.filter((g) => g.tabela === 'order_originals')).toHaveLength(0);
+  });
 
   it('sem a tabela da 044 a edição segue', async () => {
     const { setOrderItems } = await servicoDePedidos(

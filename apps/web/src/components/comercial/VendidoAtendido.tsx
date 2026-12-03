@@ -15,14 +15,17 @@ const pct = (n: number | null): string =>
 /**
  * PEDIDO VENDIDO × PEDIDO ATENDIDO (059, Yan 03/12/2026).
  *
- * O Vendido é o pedido como CHEGOU (a foto do envio), com o número do app. O
- * Atendido é o que foi lançado no Control — num fracionado, a soma das
- * entregas, com os números de lá. Entre os dois, o % de atendimento. A conta
- * vem pronta da API (`calcularAtendimento`, shared).
+ * O Vendido é o pedido como a Larissa APROVOU (a foto da aprovação), com o
+ * número do app. O Atendido é o que entrou no Control e só fecha quando volta
+ * FATURADO — até lá o % aparece "em andamento". Num fracionado, a soma das
+ * entregas, com os números de lá. A conta vem pronta da API
+ * (`calcularAtendimento`, shared).
  */
 export function VendidoAtendido({ atendimento: a, numero, entrada }: Props) {
   const aguardando = a.situacao === 'aguardando';
   const cancelado = a.situacao === 'cancelado';
+  // Lançado mas ainda não voltou faturado: pode mudar dentro do Control.
+  const emAndamento = a.situacao === 'em_andamento';
   const corDoPct =
     a.percentual_pecas == null
       ? 'text-muted-foreground'
@@ -40,8 +43,14 @@ export function VendidoAtendido({ atendimento: a, numero, entrada }: Props) {
           Pedido vendido × atendido
         </h2>
         {!aguardando && (
-          <span className={`tnum text-lg font-bold ${corDoPct}`} title="Atendido ÷ Vendido, em peças">
-            {pct(a.percentual_pecas)}
+          <span className="flex items-baseline gap-2">
+            {emAndamento && <span className="text-xs text-muted-foreground">em andamento</span>}
+            <span
+              className={`tnum text-lg font-bold ${emAndamento ? 'text-muted-foreground' : corDoPct}`}
+              title="Atendido ÷ Vendido, em peças"
+            >
+              {pct(a.percentual_pecas)}
+            </span>
           </span>
         )}
       </div>
@@ -79,17 +88,20 @@ export function VendidoAtendido({ atendimento: a, numero, entrada }: Props) {
         </div>
       </div>
 
-      {(a.situacao === 'parcial' || a.sem_foto) && (
+      {(emAndamento || a.sem_foto) && (
         <div className="space-y-1 border-t border-border px-4 py-2 text-xs text-muted-foreground">
-          {a.situacao === 'parcial' && (
+          {emAndamento && (
             <p>
-              {a.entregas - a.entregas_pendentes} de {a.entregas} entregas lançadas. O % fecha quando a última
-              entrar no Control.
+              {a.entregas > 1
+                ? `${a.entregas - a.entregas_pendentes} de ${a.entregas} entregas voltaram faturadas. `
+                : ''}
+              O Atendido é o que foi lançado e ainda pode mudar no Control: o % fecha quando o pedido voltar
+              faturado.
             </p>
           )}
           {a.sem_foto && (
             <p>
-              Pedido de antes da cópia do envio: o Vendido é o pedido como está hoje, e pode já ter ajustes do
+              Pedido sem a cópia da aprovação: o Vendido é o pedido como está hoje, e pode já ter ajustes do
               escritório.
             </p>
           )}
