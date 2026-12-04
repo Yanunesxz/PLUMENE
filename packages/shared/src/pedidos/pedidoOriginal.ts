@@ -31,8 +31,12 @@ export interface PedidoOriginal {
   total: number | null;
   /** Quantas peças o pedido tinha na hora da foto. */
   pecas: number;
-  /** O que provocou a foto: alguém trocou as peças, ou veio o carimbo. */
-  motivo: 'edicao' | 'faturamento';
+  /**
+   * O que provocou a foto: a APROVAÇÃO (059 — o Vendido congela quando a
+   * Larissa aprova), alguém trocou as peças depois de aprovado, ou veio o
+   * carimbo. As duas últimas só acontecem em pedido aprovado antes da 059.
+   */
+  motivo: 'aprovacao' | 'edicao' | 'faturamento';
   guardado_em: string;
   snapshot: Order & { items: ItemDaFoto[] };
 }

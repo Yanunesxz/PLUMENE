@@ -80,7 +80,7 @@ export function PedidoOriginal({ original, itensAtuais, totalAtual, invoicedTota
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <Scissors className="h-4 w-4 text-muted-foreground" strokeWidth={2} />
-          Pedido original {faturado ? '× faturado' : '× como está hoje'}
+          Pedido vendido {faturado ? '× faturado' : '× como está hoje'}
         </h2>
         {d.mudou && (
           <button
@@ -99,7 +99,7 @@ export function PedidoOriginal({ original, itensAtuais, totalAtual, invoicedTota
             ao telefone com o lojista — "seu pedido veio X, faturou Y". */}
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Original</p>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Vendido</p>
             <p className="tnum mt-0.5 text-sm font-semibold text-foreground">{d.pecasAntes} peças</p>
             {totalOriginal != null && (
               <p className="tnum text-xs text-muted-foreground">{formatBRL(totalOriginal)}</p>

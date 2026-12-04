@@ -6,6 +6,7 @@ import { registrarNoErp, lerSincronia, garantirFotoDoErp, atualizarNumeroNaFoto 
 import { nomeDeQuemCancelou } from './cancelamento.service.js';
 import { nomeDoUsuario } from '../../lib/nomeDoUsuario.js';
 import { lerFracionamento } from './fracionamento.service.js';
+import { lerAtendimentoDoPedido } from './atendimento.service.js';
 import { buscarTudo } from '../../lib/paginacao.js';
 import { enviarConfirmacaoDoPedido } from './pedidoEmail.js';
 import { condicaoValida, detectarColunaDaCondicao } from './paymentConditions.service.js';
@@ -32,6 +33,7 @@ import {
   normalizarNumeroErp,
   numeroErpValido,
   vendeEmNomeProprio,
+  entradaDoPedido,
   podeMexerNoPedido as podeMexerNoPedidoAberto,
 } from '@csb/shared';
 import type { AuthRole, OrderSource, PodeTrocarTabela, ResultadoDaTrocaDeTabela } from '@csb/shared';
@@ -160,6 +162,12 @@ export async function getOrderById(
   // As notas que o Control informou, com as peças de cada uma (048): é o
   // "como foi faturado" de verdade. Sem a 048, lista vazia.
   pedido.notas = await lerNotasDoPedido(pedido.id, company_id);
+  // PEDIDO VENDIDO × PEDIDO ATENDIDO (059): o que chegou, o que foi para o
+  // Control e o %. Controle interno — a loja não vê.
+  if (role !== 'store') {
+    pedido.entrada = entradaDoPedido(pedido);
+    pedido.atendimento = await lerAtendimentoDoPedido(pedido, company_id);
+  }
   // O pedido foi SOLICITADO ao Control (049)? O `*` já traz a coluna quando
   // ela existe; aqui ela vira o bloco que a tela lê para ficar consultando
   // até o número chegar. Sem a 049, o bloco não existe.
@@ -244,6 +252,11 @@ async function getSizeMap(variantIds: string[]): Promise<Map<string, string>> {
  */
 async function detectarColunasDeOrigem(): Promise<boolean> {
   return detectar('orders', 'source');
+}
+
+/** `orders.import_source` vem da 059 — sem ela, o pedido entra sem a marca. */
+async function detectarColunaDaImportacao(): Promise<boolean> {
+  return detectar('orders', 'import_source');
 }
 
 /** `orders.price_table_id` vem da migração 025 — mesmo cuidado da 014 acima. */
@@ -562,6 +575,13 @@ export async function createOrder(
       }
     : {};
 
+  // Veio do "Importar pedido" (059): fica marcado para o Vendido dizer de onde
+  // veio. Sem a coluna, o pedido entra igual — só sem a marca.
+  const importacaoGravada =
+    body.importado_da_planilha === true && (await detectarColunaDaImportacao())
+      ? { import_source: 'planilha' }
+      : {};
+
   const gravar = (status: Order['status']) =>
     supabase
       .from('orders')
@@ -580,6 +600,7 @@ export async function createOrder(
         ...tabelaGravada,
         ...condicaoGravada,
         ...descontoGravado,
+        ...importacaoGravada,
       })
       .select()
       .single();
@@ -612,6 +633,14 @@ export async function createOrder(
     // uma falha aqui deixaria um pedido órfão (sem itens) no banco.
     await supabase.from('orders').delete().eq('id', orderId);
     return null;
+  }
+
+  // PEDIDO VENDIDO (059): congela na APROVAÇÃO. O único pedido que já nasce
+  // aprovado é o da venda interna — a foto sai agora. Foto que falha não
+  // derruba o pedido (fica no log, como sempre na 044).
+  if ((order as Order).status === 'approved') {
+    const foto = await guardarOriginal(order as Order, 'aprovacao', origem.created_by ?? rep_id);
+    if (foto === 'falhou') console.error(`[059] pedido ${orderId} criado sem a foto do Vendido`);
   }
 
   const pedidoCompleto = await getOrderById(orderId, company_id);
@@ -2239,9 +2268,15 @@ export async function updateOrderStatus(
   // já está lá ficava preso em "A lançar" por falta de um número que ela não
   // tinha como achar. Só o FINANCEIRO marca — nem o admin. O app continua sem
   // inventar número: o pedido passa a "A faturar" com o campo vazio.
+  //
+  // DESLIGADO em 03/12/2026 (059, Yan): o número do Control é OBRIGATÓRIO. É
+  // por ele que o relatório de faturados do mês cruza com o pedido e fecha o
+  // Pedido Atendido — lançado sem número nunca fecharia a conta. O pedido
+  // continua sem poder passar a "A faturar" sem número: a Larissa lança no
+  // Control, volta e digita o número que ele gerou.
   const lancandoSemNumero = body.status === 'sent_erp' && body.sem_numero === true && !body.erp_order_id?.trim();
-  if (lancandoSemNumero && role !== 'financeiro') {
-    throw new Error('SEM_NUMERO_SO_FINANCEIRO');
+  if (lancandoSemNumero) {
+    throw new Error(role === 'financeiro' ? 'SEM_NUMERO_DESLIGADO' : 'SEM_NUMERO_SO_FINANCEIRO');
   }
 
   // LANÇAR exige o número que o Control deu ao pedido (Yan, 10/09/2026: "toda
@@ -2297,6 +2332,14 @@ export async function updateOrderStatus(
     );
   }
   if (error || !data) return null;
+
+  // PEDIDO VENDIDO (059, Yan 03/12/2026): "chega pedido de um rep, ela
+  // aprova, vira o vendido". A foto sai na aprovação, com o que a Larissa já
+  // ajustou na fila. Não derruba a aprovação se falhar.
+  if (body.status === 'approved') {
+    const foto = await guardarOriginal(data as Order, 'aprovacao', approverId);
+    if (foto === 'falhou') console.error(`[059] pedido ${id} aprovado sem a foto do Vendido`);
+  }
 
   // Lançou no Control: a fábrica passa a conhecer o pedido COMO ELE ESTÁ AGORA.
   // É desta foto que sai o aviso de "mudou depois de ir para o ERP" quando a

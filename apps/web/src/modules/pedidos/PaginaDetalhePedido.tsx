@@ -53,6 +53,7 @@ import { InativarPedido } from '../../components/comercial/InativarPedido.js';
 import { TrocarClienteDoPedido } from '../../components/comercial/TrocarClienteDoPedido.js';
 import { TrocarTabelaDoPedido } from '../../components/comercial/TrocarTabelaDoPedido.js';
 import { FracionarPedido } from '../../components/comercial/FracionarPedido.js';
+import { VendidoAtendido } from '../../components/comercial/VendidoAtendido.js';
 import { EntregasDoPedido } from '../../components/comercial/EntregasDoPedido.js';
 import { AvisoDeValorMinimo } from '../../components/comercial/AvisoDeValorMinimo.js';
 import { CartaoCashbackDoPedido } from '../cashback/CartaoCashbackDoPedido.js';
@@ -1953,6 +1954,12 @@ export function PaginaDetalhePedido() {
                 </p>
               )}
             </div>
+          )}
+
+          {/* Pedido vendido × atendido (059): o que chegou, o que foi para o
+              Control e o %. Controle interno — a loja não vê (a API nem manda). */}
+          {order.atendimento && !ehLoja && (
+            <VendidoAtendido atendimento={order.atendimento} numero={order.order_number ?? null} entrada={order.entrada} />
           )}
 
           {/* Veio assim, foi faturado assado (044). Só aparece quando há o

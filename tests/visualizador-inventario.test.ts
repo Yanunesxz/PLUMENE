@@ -63,7 +63,8 @@ const QUANTOS_ROUTERS = 15;
 // Dashboard: +1 rota de leitura — GET /reps/metas (metas da equipe, 19/10/2026).
 // 057 (fracionamento, 05/11/2026): +2 rotas, +2 escritas — POST /orders/:id/fracionar e
 // PATCH /orders/:id/data-de-envio, as duas no portão de mexer no pedido (decideOPedido).
-const QUANTAS_ROTAS = 119; // 111 em 27/10/2026 (PATCH /orders/:id/tabela e GET /orders/tabelas-para-trocar)
+// 059 (vendido × atendido, 03/12/2026): +1 rota de leitura — GET /reps/atendimento.
+const QUANTAS_ROTAS = 120; // 111 em 27/10/2026 (PATCH /orders/:id/tabela e GET /orders/tabelas-para-trocar)
 const QUANTAS_ESCRITAS = 62;
 
 describe('inventário: o leitor de routers está funcionando', () => {
